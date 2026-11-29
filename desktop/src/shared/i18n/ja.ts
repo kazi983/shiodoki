@@ -84,9 +84,14 @@ export const ja = {
     stopTimeTitle: "作業ストップの時刻",
     workUntil: <T>(time: T): (string | T)[] => [time, " に作業ストップ"],
     enterTime: "時刻を入力",
-    addTask: "タスクを追加",
+    /** The input searches the list and creates a task (requirements §7.1). */
+    searchPlaceholder: "検索 / Shift+Enter で作成",
+    searchLabel: "タスクを検索または作成",
+    /** The pinned row above the list; `category` is the chosen category with its dot. */
+    createRow: <T>(name: string, category: T): (string | T)[] => [`「${name}」を `, category, " に作成"],
+    createTask: "タスクを作成",
     /** The category chips next to the input; Alt+1..7 picks one. */
-    addCategory: "追加する分類",
+    addCategory: "作成する分類",
     categoryChipTitle: (label: string, key: number) => `${label}（Alt+${key}）`,
     /** The INBOX bar below the list. */
     inboxOpen: "開いて仕分ける",
@@ -95,7 +100,7 @@ export const ja = {
     /** Before the chips that move the selected INBOX task. */
     sortTo: "移す",
     sortChipLabel: (name: string, category: string) => `${name} を ${category} に移す`,
-    empty: "タスクがありません。上の入力欄から追加してください。",
+    empty: "タスクがありません。上の入力欄から作成してください。",
     start: (interval: string) => `${interval}はじめる`,
     snooze: <T>(delay: string, kbd: T): (string | T)[] => [`${delay}後に `, kbd],
     notSelectedTitle: "未選択",

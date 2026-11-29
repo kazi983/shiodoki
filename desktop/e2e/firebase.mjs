@@ -226,8 +226,8 @@ try {
   assert.ok(!keysDoc.includes(PASSPHRASE) && !keysDoc.includes(recoveryKey), "no secret in state/keys");
 
   // ---- 2. PC -> Firestore ----
-  await picker.fill('input[aria-label="新しいタスク"]', "PCで追加");
-  await picker.press('input[aria-label="新しいタスク"]', "Enter");
+  await picker.fill('input[aria-label="タスクを検索または作成"]', "PCで追加");
+  await picker.press('input[aria-label="タスクを検索または作成"]', "Enter");
   const added = (await poll(remoteTasks, (t) => t.some((x) => x.name === "PCで追加"), "task from PC")).find(
     (x) => x.name === "PCで追加",
   );

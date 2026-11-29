@@ -1,6 +1,15 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@shared/task";
-import { dropOf, entriesOf, groupTasks, moved, stepDrop, withoutEmptyHeadings } from "@shared/taskList";
+import {
+  dropOf,
+  entriesOf,
+  groupTasks,
+  matchingName,
+  moved,
+  offersCreate,
+  stepDrop,
+  withoutEmptyHeadings,
+} from "@shared/taskList";
 
 function task(id: string, priority: Task["priority"] = "NOW"): Task {
   return {
@@ -67,5 +76,24 @@ describe("task list entries", () => {
       "heading:SOMEDAY",
       "s1",
     ]);
+  });
+});
+
+describe("picker search (requirements §7.1)", () => {
+  const named = (id: string, name: string) => ({ ...task(id), name, memo: "review notes" });
+  const tasks = [named("a", "Code Review"), named("b", "Write docs"), named("c", "review PR #12")];
+  const ids = (list: Task[]) => list.map((t) => t.id);
+
+  test("matches the name by a trimmed, case-insensitive substring, not the memo", () => {
+    expect(ids(matchingName(tasks, "  REVIEW "))).toEqual(["a", "c"]);
+    expect(ids(matchingName(tasks, "notes"))).toEqual([]);
+    expect(ids(matchingName(tasks, "   "))).toEqual(["a", "b", "c"]);
+  });
+
+  test("offers to create unless the input is empty or a task has exactly that name", () => {
+    expect(offersCreate(tasks, "review")).toBe(true);
+    expect(offersCreate(tasks, " write DOCS ")).toBe(false);
+    expect(offersCreate(tasks, "  ")).toBe(false);
+    expect(offersCreate([], "new")).toBe(true);
   });
 });

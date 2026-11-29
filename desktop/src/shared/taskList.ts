@@ -21,6 +21,23 @@ export function groupTasks(tasks: readonly Task[]): PriorityGroup[] {
   );
 }
 
+/** The picker's search key: trimmed and case-insensitive (requirements §7.1). */
+function searchKey(text: string): string {
+  return text.trim().toLowerCase();
+}
+
+/** The tasks whose name contains `query`; all of them for an empty query. Memos are not searched. */
+export function matchingName(tasks: readonly Task[], query: string): Task[] {
+  const q = searchKey(query);
+  return tasks.filter((t) => searchKey(t.name).includes(q));
+}
+
+/** Whether the picker offers to create `query`: not for an empty input or a name that already exists. */
+export function offersCreate(tasks: readonly Task[], query: string): boolean {
+  const q = searchKey(query);
+  return q !== "" && !tasks.some((t) => searchKey(t.name) === q);
+}
+
 /** Each group's heading followed by its tasks. `allHeadings` adds the priorities without tasks too. */
 export function entriesOf(groups: readonly PriorityGroup[], allHeadings: boolean): TaskListEntry[] {
   const priorities = allHeadings ? PRIORITIES : groups.map((g) => g.priority);
