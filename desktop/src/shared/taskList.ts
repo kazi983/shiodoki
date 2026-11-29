@@ -32,10 +32,32 @@ export function matchingName(tasks: readonly Task[], query: string): Task[] {
   return tasks.filter((t) => searchKey(t.name).includes(q));
 }
 
+/** The first task named exactly `query` (trimmed, case-insensitive); none for an empty query. */
+export function sameName(tasks: readonly Task[], query: string): Task | undefined {
+  const q = searchKey(query);
+  return q === "" ? undefined : tasks.find((t) => searchKey(t.name) === q);
+}
+
 /** Whether the picker offers to create `query`: not for an empty input or a name that already exists. */
 export function offersCreate(tasks: readonly Task[], query: string): boolean {
+  return searchKey(query) !== "" && !sameName(tasks, query);
+}
+
+/** How many completed matches the picker shows; the rest are in the management screen (requirements §7.1). */
+export const COMPLETED_MATCH_LIMIT = 5;
+
+/**
+ * The completed tasks the picker shows for `query`: tasks with exactly that name first, then the newest completion
+ * first, at most COMPLETED_MATCH_LIMIT. `total` counts every match. Nothing for an empty query.
+ */
+export function completedMatches(completed: readonly Task[], query: string): { rows: Task[]; total: number } {
   const q = searchKey(query);
-  return q !== "" && !tasks.some((t) => searchKey(t.name) === q);
+  if (q === "") return { rows: [], total: 0 };
+  const exact = (t: Task) => (searchKey(t.name) === q ? 0 : 1);
+  const matches = matchingName(completed, query).sort(
+    (a, b) => exact(a) - exact(b) || (b.completedAt ?? "").localeCompare(a.completedAt ?? ""),
+  );
+  return { rows: matches.slice(0, COMPLETED_MATCH_LIMIT), total: matches.length };
 }
 
 /** Each group's heading followed by its tasks. `allHeadings` adds the priorities without tasks too. */

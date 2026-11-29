@@ -250,7 +250,7 @@ try {
 
   // ---- 3. session + PC status ----
   // In the INBOX list, which opened to show it.
-  await picker.click('.inbox-list [role=option]:has-text("PCで追加")');
+  await picker.click('.inbox .fold-list [role=option]:has-text("PCで追加")');
   await picker.fill('input[aria-label="離席時刻"]', "2359");
   await picker.click(".start-btn");
   await windowFor(app, "overlay");

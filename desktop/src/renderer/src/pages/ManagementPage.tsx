@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { t } from "@shared/i18n";
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_META, formatDuration, type Priority, type Task } from "@shared/task";
-import { groupTasks, stepDrop, type TaskListEntry } from "@shared/taskList";
+import { groupTasks, sameName, stepDrop, type TaskListEntry } from "@shared/taskList";
 import { alertError } from "../errors";
 import { BackIcon, SearchIcon, TrashIcon } from "../icons";
 import { SyncBadge } from "../SyncBadge";
@@ -103,7 +103,19 @@ export function ManagementPage() {
         await window.api.dialog.alert(text.emptyNameTitle, text.emptyNameMessage);
         return;
       }
-      await window.api.tasks.add({ name: newName, priority: DEFAULT_PRIORITY, memo: "" });
+      // A completed task with this name (the newest): reopen it into the category a new task gets, or create anyway.
+      const same = sameName(tasks.filter((t) => t.completed).sort(byCompletedDesc), newName);
+      const choice = same
+        ? await window.api.dialog.choose(common.sameNameTitle, common.sameNameMessage(same.name), [
+            text.reopen,
+            common.createNew,
+          ])
+        : 1;
+      if (choice < 0) return;
+      if (same && choice === 0) {
+        await window.api.tasks.reopen(same.id, DEFAULT_PRIORITY);
+        select(same);
+      } else await window.api.tasks.add({ name: newName, priority: DEFAULT_PRIORITY, memo: "" });
       // Keep the focus here so Enter adds the next task.
       setNewName("");
       addRef.current?.focus();

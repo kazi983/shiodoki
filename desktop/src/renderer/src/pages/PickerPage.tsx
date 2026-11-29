@@ -1,9 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { t } from "@shared/i18n";
 import type { PickerState } from "@shared/ipc";
 import { BUFFER_OPTIONS, buildLeaveSchedule, formatHHMM, normalizeTimeInput } from "@shared/leave";
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_META, formatDuration, type Priority, type Task } from "@shared/task";
-import { groupTasks, matchingName, offersCreate, type TaskListEntry } from "@shared/taskList";
+import {
+  completedMatches,
+  groupTasks,
+  matchingName,
+  offersCreate,
+  sameName,
+  type TaskListEntry,
+} from "@shared/taskList";
 import { alertError } from "../errors";
 import { ChevronUpIcon, ClockIcon, EditIcon, PlayIcon, PlusIcon, PowerIcon, SnoozeIcon } from "../icons";
 import { SyncBadge } from "../SyncBadge";
@@ -31,6 +47,17 @@ const CREATE_KEY = "create-row";
 /** DOM id of a task option, for the input's aria-activedescendant. */
 const optionId = (taskId: string) => `option-${taskId}`;
 
+/** Categories collapsed into bars below the main list, top to bottom (requirements §7.1). */
+const FOLDED = ["INBOX", "ROUTINE"] as const satisfies readonly Priority[];
+type Folded = (typeof FOLDED)[number];
+type FoldState = Record<Folded, boolean>;
+const ALL_CLOSED: FoldState = { INBOX: false, ROUTINE: false };
+const isFolded = (p: Priority | undefined): p is Folded => FOLDED.some((f) => f === p);
+/** DOM id of a folded category's list. */
+const foldListId = (f: Folded) => `picker-${f.toLowerCase()}`;
+/** DOM id of the completed matches' list. */
+const COMPLETED_LIST_ID = "picker-completed";
+
 /** "Quick Start": asks what to work on next. */
 export function PickerPage() {
   const [state, setState] = useState<PickerState | null>(null);
@@ -38,14 +65,14 @@ export function PickerPage() {
   const [newName, setNewName] = useState("");
   // The category of the next added task; back to INBOX after each add (requirements §5.5).
   const [addPriority, setAddPriority] = useState<Priority>(DEFAULT_PRIORITY);
-  // INBOX is collapsed below the list; it closes each time the picker opens (requirements §7.1).
-  const [inboxOpen, setInboxOpen] = useState(false);
-  const resetInbox = useRef(true);
+  // INBOX and ROUTINE are collapsed below the list; they close each time the picker opens (requirements §7.1).
+  const [foldOpen, setFoldOpen] = useState<FoldState>(ALL_CLOSED);
+  const resetFolds = useRef(true);
   const selectedRef = useRef<string | null>(null);
   // While searching, the create row can be the selected row instead of a task (requirements §7.1).
   const [createActive, setCreateActive] = useState(false);
-  // The selection and INBOX state before the search started, restored when the input is cleared.
-  const preSearch = useRef<{ id: string | null; inboxOpen: boolean } | null>(null);
+  // The selection and open bars before the search started, restored when the input is cleared.
+  const preSearch = useRef<{ id: string | null; foldOpen: FoldState } | null>(null);
   // What Esc does right now: clear the input, or snooze.
   const escape = useRef(() => {});
   const [leaveTime, setLeaveTime] = useState("");
@@ -55,7 +82,7 @@ export function PickerPage() {
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  // The main list and the INBOX list, to find the selected row in either.
+  // The main list and the folded lists, to find the selected row in any of them.
   const listsRef = useRef<HTMLDivElement>(null);
   // The first selection and a task just added are centered in the list; other selections only scroll into view.
   const firstSelectionShown = useRef(false);
@@ -79,10 +106,11 @@ export function PickerPage() {
     else if (next.lastSelectedTaskId && ids.includes(next.lastSelectedTaskId)) id = next.lastSelectedTaskId;
     selectedRef.current = id;
     setSelectedId(id);
-    // A newly opened picker starts with INBOX closed, unless the selected task is in it.
-    if (resetInbox.current) {
-      resetInbox.current = false;
-      setInboxOpen(next.tasks.find((t) => t.id === id)?.priority === "INBOX");
+    // A newly opened picker starts with the bars closed, except the one holding the selected task.
+    if (resetFolds.current) {
+      resetFolds.current = false;
+      const p = next.tasks.find((t) => t.id === id)?.priority;
+      setFoldOpen(isFolded(p) ? { ...ALL_CLOSED, [p]: true } : ALL_CLOSED);
     }
   }, []);
 
@@ -92,7 +120,7 @@ export function PickerPage() {
     inputRef.current?.focus();
     const offChanged = window.api.tasks.onChanged(() => void load());
     const offRefresh = window.api.picker.onRefresh(() => {
-      resetInbox.current = true;
+      resetFolds.current = true;
       setAddPriority(DEFAULT_PRIORITY);
       void load();
       inputRef.current?.focus();
@@ -113,23 +141,34 @@ export function PickerPage() {
   }, []);
 
   const tasks = useMemo(() => state?.tasks ?? [], [state]);
-  const selected = tasks.find((t) => t.id === selectedId) ?? null;
-  const mainTasks = useMemo(() => tasks.filter((t) => t.priority !== "INBOX"), [tasks]);
-  const inboxTasks = useMemo(() => tasks.filter((t) => t.priority === "INBOX"), [tasks]);
-  // The input filters both lists by name; an empty input shows everything (requirements §7.1).
+  const completed = useMemo(() => state?.completed ?? [], [state]);
+  // The input filters every list by name; an empty input shows everything (requirements §7.1).
   const searching = newName.trim() !== "";
+  // Completed tasks are only shown while searching, below the bars (requirements §7.1).
+  const done = useMemo(() => completedMatches(completed, newName), [completed, newName]);
+  const selected = [...tasks, ...done.rows].find((t) => t.id === selectedId) ?? null;
+  const mainTasks = useMemo(() => tasks.filter((t) => !isFolded(t.priority)), [tasks]);
   const mainMatches = useMemo(() => matchingName(mainTasks, newName), [mainTasks, newName]);
-  const inboxMatches = useMemo(() => matchingName(inboxTasks, newName), [inboxTasks, newName]);
+  // The rows each bar shows: all its tasks, or only its matches while searching.
+  const foldRows = useMemo(() => {
+    const byFold = (f: Folded) =>
+      matchingName(
+        tasks.filter((t) => t.priority === f),
+        newName,
+      );
+    return { INBOX: byFold("INBOX"), ROUTINE: byFold("ROUTINE") } satisfies Record<Folded, Task[]>;
+  }, [tasks, newName]);
   const showCreate = offersCreate(tasks, newName);
   const creating = showCreate && createActive;
-  const inboxRows = searching ? inboxMatches : inboxTasks;
-  const inboxShown = inboxRows.length > 0;
-  // INBOX opens by itself while it has matches; its own open state comes back when the search ends.
-  const inboxExpanded = searching ? inboxMatches.length > 0 : inboxOpen;
-  // Arrow keys move through the rows on screen: INBOX rows only while it is open.
+  // A bar opens by itself while it has matches; its own open state comes back when the search ends.
+  const expanded = useMemo<FoldState>(
+    () => (searching ? { INBOX: foldRows.INBOX.length > 0, ROUTINE: foldRows.ROUTINE.length > 0 } : foldOpen),
+    [searching, foldRows, foldOpen],
+  );
+  // Arrow keys move through the rows on screen: a bar's rows only while it is open, then the completed matches.
   const navTasks = useMemo(
-    () => (inboxExpanded ? [...mainMatches, ...inboxMatches] : mainMatches),
-    [inboxExpanded, mainMatches, inboxMatches],
+    () => [...mainMatches, ...FOLDED.flatMap((f) => (expanded[f] ? foldRows[f] : [])), ...done.rows],
+    [expanded, mainMatches, foldRows, done],
   );
 
   // A task changed elsewhere can leave the selection on a row the search hides: select what Enter would act on.
@@ -143,15 +182,16 @@ export function PickerPage() {
     }
   }, [searching, createActive, showCreate, navTasks, selectedId]);
 
-  // A selected INBOX task (just added, or picked by arrow keys) must be visible.
-  const selectedInInbox = selected?.priority === "INBOX";
+  // A selected task in a bar (just added, or picked by arrow keys) must be visible. A completed task is not in a bar.
+  const selectedPriority = selected?.completed ? undefined : selected?.priority;
+  const selectedFold = isFolded(selectedPriority) ? selectedPriority : null;
   useEffect(() => {
-    if (selectedInInbox) setInboxOpen(true);
-  }, [selectedId, selectedInInbox]);
+    if (selectedFold) setFoldOpen((open) => (open[selectedFold] ? open : { ...open, [selectedFold]: true }));
+  }, [selectedId, selectedFold]);
 
   useEffect(() => {
     if (selectedId === null) return;
-    // Not rendered yet (INBOX opens in the next render): wait for inboxOpen to change.
+    // Not rendered yet (the bar opens in the next render): wait for `expanded` to change.
     const row = listsRef.current?.querySelector('[aria-selected="true"]');
     if (!row) return;
     const first = !firstSelectionShown.current;
@@ -160,7 +200,7 @@ export function PickerPage() {
     if (added) centerTaskId.current = null;
     // The list opens already centered, without an animation.
     row.scrollIntoView({ block: first || added ? "center" : "nearest", behavior: added ? "smooth" : "auto" });
-  }, [selectedId, inboxExpanded]);
+  }, [selectedId, expanded]);
 
   const select = (id: string | null) => {
     selectedRef.current = id;
@@ -169,7 +209,7 @@ export function PickerPage() {
   const lastTask = tasks.find((t) => t.id === state?.lastSelectedTaskId) ?? null;
   const intervalLabel = durationLabel(state?.intervalMs ?? 30 * 60_000);
   const snoozeLabel = durationLabel(state?.snoozeMs ?? 5 * 60_000);
-  // INBOX has its own collapsed list below; while dragging, its heading still shows at the end as a drop target.
+  // INBOX and ROUTINE have their own collapsed lists below; while dragging, their headings still show as drop targets.
   const groups = useMemo(() => groupTasks(mainMatches), [mainMatches]);
   // A row dragged under another heading changes priority (requirements §5.5). Not while searching, like management.
   const drag = useTaskDrag(groups, (drop) => window.api.tasks.move(drop, true), !searching);
@@ -186,15 +226,34 @@ export function PickerPage() {
     }
   }
 
+  /** Start `task`; a completed one goes back to the chosen chip category first (requirements §7.1). */
+  async function begin(task: Task) {
+    if (task.completed) await window.api.tasks.reopen(task.id, addPriority);
+    // An empty time means working without a leave schedule.
+    const leave =
+      state?.leave || !leaveTime.trim() ? undefined : { leaveTime: normalizeTimeInput(leaveTime), bufferMinutes };
+    await window.api.picker.startSession({ taskId: task.id, leave });
+  }
+
   const addTask = () =>
     run(async () => {
       if (!newName.trim()) return;
+      // A completed task with this name: reopen it, so its time stays on one task, or create a new one anyway.
+      const same = sameName(completed, newName);
+      if (same) {
+        const choice = await window.api.dialog.choose(common.sameNameTitle, common.sameNameMessage(same.name), [
+          text.reopenAndStart,
+          common.createNew,
+        ]);
+        if (choice < 0) return;
+        if (choice === 0) return begin(same);
+      }
       const task = await window.api.tasks.add({ name: newName, priority: addPriority, memo: "" });
       setNewName("");
       setAddPriority(DEFAULT_PRIORITY);
       // The search ends with the new task selected, not the one from before the search.
       setCreateActive(false);
-      if (preSearch.current) setInboxOpen(preSearch.current.inboxOpen);
+      if (preSearch.current) setFoldOpen(preSearch.current.foldOpen);
       preSearch.current = null;
       centerTaskId.current = task.id;
       await load(task.id);
@@ -206,16 +265,18 @@ export function PickerPage() {
         await window.api.dialog.alert(text.notSelectedTitle, text.notSelectedMessage);
         return;
       }
-      if (!(await window.api.dialog.confirm(text.startTitle, text.startConfirm(task.name)))) return;
-      // An empty time means working without a leave schedule.
-      const leave =
-        state?.leave || !leaveTime.trim() ? undefined : { leaveTime: normalizeTimeInput(leaveTime), bufferMinutes };
-      await window.api.picker.startSession({ taskId: task.id, leave });
+      const confirmed = task.completed
+        ? await window.api.dialog.confirm(
+            text.reopenAndStart,
+            text.reopenStartConfirm(task.name, PRIORITY_META[addPriority].shortName),
+          )
+        : await window.api.dialog.confirm(text.startTitle, text.startConfirm(task.name));
+      if (confirmed) await begin(task);
     });
 
   const completeTask = (task: Task | null) =>
     run(async () => {
-      if (!task) return;
+      if (!task || task.completed) return;
       if (!(await window.api.dialog.confirm(text.completeTitle, text.completeConfirm(task.name)))) return;
       await window.api.tasks.complete(task.id);
     });
@@ -241,22 +302,29 @@ export function PickerPage() {
       await window.api.tasks.move({ taskId: task.id, priority, orderedIds: [task.id] }, false);
     });
 
-  const toggleInbox = () => {
-    // While searching, INBOX follows its matches.
+  const toggleFold = (f: Folded) => {
+    // While searching, a bar follows its matches.
     if (searching) return;
-    // Closing hides the selected INBOX task, so the selection goes back to the main list.
-    if (inboxOpen && selectedInInbox) select(mainTasks[0]?.id ?? null);
-    setInboxOpen(!inboxOpen);
+    // Closing hides the selected task in it, so the selection goes back to the main list.
+    if (foldOpen[f] && selectedFold === f) select(mainTasks[0]?.id ?? null);
+    setFoldOpen({ ...foldOpen, [f]: !foldOpen[f] });
   };
 
-  /** Typing selects the first match (main list first), or the create row when nothing matches. */
+  /**
+   * Typing selects the first match (main list, then INBOX, then ROUTINE). Without an open match it selects a
+   * completed task with exactly that name (the newest), else the create row: a partial match more likely means a new
+   * task.
+   */
   function changeQuery(value: string) {
     const wasSearching = searching;
     const nowSearching = value.trim() !== "";
-    if (!wasSearching && nowSearching) preSearch.current = { id: selectedRef.current, inboxOpen };
+    if (!wasSearching && nowSearching) preSearch.current = { id: selectedRef.current, foldOpen };
     setNewName(value);
     if (nowSearching) {
-      const first = matchingName(mainTasks, value)[0] ?? matchingName(inboxTasks, value)[0];
+      const first =
+        [mainTasks, ...FOLDED.map((f) => tasks.filter((t) => t.priority === f))]
+          .map((list) => matchingName(list, value)[0])
+          .find((task) => task !== undefined) ?? sameName(completed, value);
       setCreateActive(!first);
       if (first) select(first.id);
     } else if (wasSearching) {
@@ -265,7 +333,7 @@ export function PickerPage() {
       preSearch.current = null;
       setCreateActive(false);
       if (saved) {
-        setInboxOpen(saved.inboxOpen);
+        setFoldOpen(saved.foldOpen);
         if (saved.id && tasks.some((t) => t.id === saved.id)) select(saved.id);
       }
     }
@@ -429,7 +497,12 @@ export function PickerPage() {
           role="combobox"
           aria-expanded
           aria-autocomplete="list"
-          aria-controls={[showCreate && "picker-create", "picker-tasks", inboxShown && "picker-inbox"]
+          aria-controls={[
+            showCreate && "picker-create",
+            "picker-tasks",
+            ...FOLDED.map((f) => foldRows[f].length > 0 && foldListId(f)),
+            done.rows.length > 0 && COMPLETED_LIST_ID,
+          ]
             .filter(Boolean)
             .join(" ")}
           aria-activedescendant={
@@ -529,50 +602,20 @@ export function PickerPage() {
           </TaskDragContext>
         </div>
 
-        {inboxShown && (
-          <details className="inbox" open={inboxExpanded}>
-            {/* React owns the open state: the summary toggles it instead of the browser. */}
-            <summary
-              onClick={(e) => {
-                e.preventDefault();
-                toggleInbox();
-              }}
-            >
-              <span className="group-dot" style={{ background: PRIORITY_META.INBOX.dot }} />
-              {PRIORITY_META.INBOX.shortName}
-              {text.showPriorityLabel && <span className="jp">{priority.INBOX}</span>}
-              <span className="inbox-count">{inboxRows.length}</span>
-              <span className="inbox-hint">
-                {inboxExpanded ? text.inboxClose : text.inboxOpen}
-                <ChevronUpIcon />
-              </span>
-            </summary>
-            <div
-              id="picker-inbox"
-              className="inbox-list scroll"
-              role="listbox"
-              tabIndex={0}
-              aria-label={text.inboxTasks}
-              onKeyDown={onListKeyDown}
-            >
-              {inboxRows.map((task) => (
-                <div
-                  key={task.id}
-                  id={optionId(task.id)}
-                  className="task-option"
-                  role="option"
-                  aria-selected={task.id === selectedId && !creating}
-                  onClick={() => select(task.id)}
-                  onDoubleClick={() => void startSession(task)}
-                >
-                  <span className="task-name ellipsis" title={task.name}>
-                    {task.name}
-                  </span>
-                  <span className="task-time">{formatDuration(task.totalMinutes)}</span>
-                </div>
-              ))}
-            </div>
-            {selected && selectedInInbox && !creating && (
+        {FOLDED.map((f) => (
+          <FoldBar
+            key={f}
+            priority={f}
+            rows={foldRows[f]}
+            open={expanded[f]}
+            selectedId={creating ? null : selectedId}
+            onToggle={() => toggleFold(f)}
+            onSelect={select}
+            onStart={(task) => void startSession(task)}
+            onKeyDown={onListKeyDown}
+          >
+            {/* Only INBOX tasks wait to be sorted. */}
+            {f === "INBOX" && selected && selectedFold === "INBOX" && !creating && (
               <div className="sort-chips" role="group" aria-label={text.sortTo}>
                 <span aria-hidden>{text.sortTo}</span>
                 {PRIORITIES.filter((p) => p !== "INBOX").map((p) => (
@@ -591,8 +634,17 @@ export function PickerPage() {
                 ))}
               </div>
             )}
-          </details>
-        )}
+          </FoldBar>
+        ))}
+
+        <CompletedMatches
+          rows={done.rows}
+          total={done.total}
+          selectedId={creating ? null : selectedId}
+          onSelect={select}
+          onStart={(task) => void startSession(task)}
+          onKeyDown={onListKeyDown}
+        />
       </div>
 
       <footer className="picker-actions">
@@ -626,6 +678,144 @@ export function PickerPage() {
         </div>
       </footer>
     </main>
+  );
+}
+
+/** A category collapsed into a bar below the main list: its heading with a count, and its rows while open. */
+function FoldBar({
+  priority: p,
+  rows,
+  open,
+  selectedId,
+  onToggle,
+  onSelect,
+  onStart,
+  onKeyDown,
+  children,
+}: {
+  priority: Folded;
+  rows: Task[];
+  open: boolean;
+  /** null while the create row is selected. */
+  selectedId: string | null;
+  onToggle: () => void;
+  onSelect: (id: string) => void;
+  onStart: (task: Task) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+  /** Shown under the rows while open. */
+  children?: ReactNode;
+}) {
+  const { priority, picker: text } = t();
+  // No bar for a category without tasks (or without matches while searching).
+  if (rows.length === 0) return null;
+  return (
+    <details className={`fold ${p.toLowerCase()}`} open={open}>
+      {/* React owns the open state: the summary toggles it instead of the browser. */}
+      <summary
+        onClick={(e) => {
+          e.preventDefault();
+          onToggle();
+        }}
+      >
+        <span className="group-dot" style={{ background: PRIORITY_META[p].dot }} />
+        {PRIORITY_META[p].shortName}
+        {text.showPriorityLabel && <span className="jp">{priority[p]}</span>}
+        <span className="fold-count" style={{ "--chip": PRIORITY_META[p].dot } as CSSProperties}>
+          {rows.length}
+        </span>
+        <span className="fold-hint">
+          {open ? text.foldClose : p === "INBOX" ? text.inboxOpen : text.foldOpen}
+          <ChevronUpIcon />
+        </span>
+      </summary>
+      <div
+        id={foldListId(p)}
+        className="fold-list scroll"
+        role="listbox"
+        tabIndex={0}
+        aria-label={text.foldTasks(PRIORITY_META[p].shortName)}
+        onKeyDown={onKeyDown}
+      >
+        {rows.map((task) => (
+          <div
+            key={task.id}
+            id={optionId(task.id)}
+            className="task-option"
+            role="option"
+            aria-selected={task.id === selectedId}
+            onClick={() => onSelect(task.id)}
+            onDoubleClick={() => onStart(task)}
+          >
+            <span className="task-name ellipsis" title={task.name}>
+              {task.name}
+            </span>
+            <span className="task-time">{formatDuration(task.totalMinutes)}</span>
+          </div>
+        ))}
+      </div>
+      {children}
+    </details>
+  );
+}
+
+/**
+ * The completed tasks matching the search, below the bars (requirements §7.1). Always open while it has rows; Enter
+ * on a row reopens and starts it. Not draggable.
+ */
+function CompletedMatches({
+  rows,
+  total,
+  selectedId,
+  onSelect,
+  onStart,
+  onKeyDown,
+}: {
+  rows: Task[];
+  /** Every completed match; more than `rows` when some are left out. */
+  total: number;
+  /** null while the create row is selected. */
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onStart: (task: Task) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  const { dates, picker: text } = t();
+  if (rows.length === 0) return null;
+  return (
+    <section className="fold completed" aria-labelledby="picker-completed-heading">
+      <h2 id="picker-completed-heading" className="fold-heading">
+        {text.completedSection}
+        <span className="fold-count">{total}</span>
+        {total > rows.length && <span className="fold-hint">{text.completedMore(rows.length)}</span>}
+      </h2>
+      <div
+        id={COMPLETED_LIST_ID}
+        className="fold-list scroll"
+        role="listbox"
+        tabIndex={0}
+        aria-label={text.completedTasks}
+        onKeyDown={onKeyDown}
+      >
+        {rows.map((task) => (
+          <div
+            key={task.id}
+            id={optionId(task.id)}
+            className="task-option completed-option"
+            role="option"
+            aria-selected={task.id === selectedId}
+            onClick={() => onSelect(task.id)}
+            onDoubleClick={() => onStart(task)}
+          >
+            <span className="task-name ellipsis" title={task.name}>
+              {task.name}
+            </span>
+            {task.completedAt && (
+              <span className="task-time">{text.completedOn(dates.short(new Date(task.completedAt)))}</span>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

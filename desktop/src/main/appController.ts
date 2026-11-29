@@ -124,13 +124,18 @@ export class AppController {
   // -------------------------
 
   async getPickerState(): Promise<PickerState> {
-    const [tasks, prefs] = await Promise.all([this.tasks.listIncomplete(), this.tasks.getPreferences()]);
+    const [tasks, completed, prefs] = await Promise.all([
+      this.tasks.listIncomplete(),
+      this.tasks.listCompleted(),
+      this.tasks.getPreferences(),
+    ]);
     const defaults = this.options.leaveDefaults?.() ?? {
       leaveTime: DEFAULT_LEAVE_TIME,
       bufferMinutes: DEFAULT_BUFFER_MINUTES,
     };
     return {
       tasks,
+      completed,
       lastSelectedTaskId: prefs.lastSelectedTaskId,
       leave: this.leave.status(),
       leaveInput: this.leaveSkipped ? { ...defaults, leaveTime: null } : defaults,

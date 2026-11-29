@@ -21,6 +21,10 @@ export const ja = {
     newTask: "新しいタスク",
     newTaskPlaceholder: "新しいタスクを入力して Enter",
     sessions: "セッション",
+    /** Asked before creating a task that has the name of a completed one (requirements §7.1). */
+    sameNameTitle: "完了済みの同じ名前のタスク",
+    sameNameMessage: (name: string) => `${name} は完了済みにあります。未完了に戻しますか、新しく作成しますか？`,
+    createNew: "新しく作成",
   },
   priority: {
     NOW: "今すぐ",
@@ -93,10 +97,11 @@ export const ja = {
     /** The category chips next to the input; Alt+1..7 picks one. */
     addCategory: "作成する分類",
     categoryChipTitle: (label: string, key: number) => `${label}（Alt+${key}）`,
-    /** The INBOX bar below the list. */
+    /** The INBOX and ROUTINE bars below the list. INBOX opens to be sorted, ROUTINE just opens. */
     inboxOpen: "開いて仕分ける",
-    inboxClose: "閉じる",
-    inboxTasks: "INBOX のタスク",
+    foldOpen: "開く",
+    foldClose: "閉じる",
+    foldTasks: (category: string) => `${category} のタスク`,
     /** Before the chips that move the selected INBOX task. */
     sortTo: "移す",
     sortChipLabel: (name: string, category: string) => `${name} を ${category} に移す`,
@@ -109,6 +114,15 @@ export const ja = {
     startConfirm: (name: string) => `${name} を開始しますか？`,
     completeTitle: "完了",
     completeConfirm: (name: string) => `${name} を完了にしますか？`,
+    /** The completed matches below the bars while searching (requirements §7.1). */
+    completedSection: "完了済み",
+    completedTasks: "完了済みのタスク",
+    /** When more completed tasks match than are shown. */
+    completedMore: (shown: number) => `新しい ${shown} 件 · 続きはタスク管理で`,
+    completedOn: (date: string) => `${date} 完了`,
+    reopenAndStart: "未完了に戻して開始",
+    reopenStartConfirm: (name: string, category: string) =>
+      `${name} は完了済みです。${category} に戻して開始しますか？`,
   },
   management: {
     back: "Quick Start に戻る",

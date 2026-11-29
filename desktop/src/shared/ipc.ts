@@ -7,12 +7,14 @@ import type { LeaveDefaults, LeaveScheduleInput, LeaveScheduleStatus } from "./l
 import type { SecretKind } from "./passphrase";
 import type { DaySummary } from "./session";
 import type { SyncInfo } from "./sync";
-import type { Task, TaskDrop, TaskInput } from "./task";
+import type { Priority, Task, TaskDrop, TaskInput } from "./task";
 
 export type GuidePage = "privacy";
 
 export interface PickerState {
   tasks: Task[];
+  /** Completed tasks, newest completion first: searched while typing (requirements §7.1). */
+  completed: Task[];
   lastSelectedTaskId: string | null;
   leave: LeaveScheduleStatus | null;
   /** Initial leave inputs while no schedule is set. */
@@ -77,7 +79,8 @@ export interface DesktopApi {
      */
     move(drop: TaskDrop, keepPosition: boolean): Promise<boolean>;
     complete(id: string): Promise<void>;
-    reopen(id: string): Promise<void>;
+    /** With `priority` the task also moves to the end of it (one write). */
+    reopen(id: string, priority?: Priority): Promise<void>;
     remove(id: string): Promise<void>;
     /** Subscribe to task changes. Returns an unsubscribe function. */
     onChanged(listener: () => void): () => void;
@@ -140,6 +143,8 @@ export interface DesktopApi {
   };
   dialog: {
     confirm(title: string, message: string): Promise<boolean>;
+    /** A native dialog with `buttons` and Cancel after them: the index of the chosen button, -1 for Cancel. */
+    choose(title: string, message: string, buttons: string[]): Promise<number>;
     alert(title: string, message: string): Promise<void>;
   };
 }
@@ -174,6 +179,7 @@ export const IPC = {
   leaveDismissWarning: "leave:dismissWarning",
   leaveCloseBlock: "leave:closeBlock",
   dialogConfirm: "dialog:confirm",
+  dialogChoose: "dialog:choose",
   dialogAlert: "dialog:alert",
   authSignIn: "auth:signIn",
   storageUseLocal: "storage:useLocal",
