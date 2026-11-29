@@ -141,7 +141,7 @@ try {
   assert.equal(await visibleOnAllWorkspaces("picker"), true, "picker is on every workspace");
 
   // ---- add from the picker: Alt+1 picks NOW for one task, then the chips go back to INBOX ----
-  const newTask = 'input[aria-label="新しいタスク"]';
+  const newTask = 'input[aria-label="タスクを検索または作成"]';
   assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "INBOX");
   await picker.press(newTask, "Alt+1");
   assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "NOW");
@@ -156,6 +156,71 @@ try {
   await picker.waitForSelector('.inbox[open] .inbox-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
   assert.equal(await picker.textContent(".inbox-count"), "1");
   await picker.screenshot({ path: join(shots, "1c-picker-inbox.png") });
+
+  // ---- search or create (requirements §7.1) ----
+  // Confirmations are cancelled here and their messages recorded, so Enter does not start a session.
+  await app.evaluate(({ dialog }) => {
+    globalThis.confirmed = [];
+    dialog.showMessageBox = async (...args) => {
+      globalThis.confirmed.push(args.at(-1).message);
+      return { response: 1, checkboxChecked: false };
+    };
+  });
+  // The messages asked so far, after waiting for `count` of them.
+  const confirmed = async (count) => {
+    for (let i = 0; i < 50 && (await app.evaluate(() => globalThis.confirmed.length)) < count; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return app.evaluate(() => globalThis.confirmed.splice(0));
+  };
+  await picker.click(".inbox > summary");
+  await picker.waitForSelector(".inbox:not([open])");
+  // A partial match is selected first, and Enter asks to start it; the create row stays pinned above.
+  await picker.fill(newTask, "既存");
+  assert.deepEqual(await picker.locator(".task-list .task-name").allTextContents(), ["既存タスク"]);
+  assert.equal(await picker.locator(".inbox").count(), 0, "no INBOX bar without INBOX matches");
+  assert.equal(await picker.textContent(".create-row .create-text"), "「既存」を INBOX に作成");
+  await picker.waitForSelector('.task-list [aria-selected=true]:has-text("既存タスク")');
+  await picker.press(newTask, "Enter");
+  assert.deepEqual(await confirmed(1), ["既存タスク を開始しますか？"]);
+  await picker.waitForSelector(".start-btn:not([disabled])");
+  // ↑ moves to the create row, which Enter creates; Alt+1 shows its category in the row.
+  await picker.press(newTask, "ArrowUp");
+  await picker.waitForSelector(".create-row[aria-selected=true]");
+  await picker.press(newTask, "Alt+1");
+  assert.equal(await picker.textContent(".create-row .create-text"), "「既存」を NOW に作成");
+  // The text and the chip share one vertical center.
+  const centers = await picker.$$eval(".create-text > *", (parts) =>
+    parts.map((p) => {
+      const r = p.getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+  );
+  assert.ok(Math.max(...centers) - Math.min(...centers) < 1, `create row parts centered: ${centers}`);
+  await picker.screenshot({ path: join(shots, "1d-picker-search.png") });
+  await picker.press(newTask, "Escape");
+  assert.equal(await picker.inputValue(newTask), "", "Esc clears the search first");
+  // An INBOX match opens INBOX for the search only.
+  await picker.fill(newTask, "INBOXに");
+  await picker.waitForSelector('.inbox[open] .inbox-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
+  assert.equal(await picker.locator(".create-row").count(), 1, "a partial match still offers to create");
+  await picker.press(newTask, "Escape");
+  await picker.waitForSelector(".inbox:not([open])");
+  // An exact name (in any case) hides the create row; Shift+Enter still creates (in INBOX again: Alt+7).
+  await picker.fill(newTask, "inboxに追加したタスク");
+  assert.equal(await picker.locator(".create-row").count(), 0, "no create row for an existing name");
+  await picker.press(newTask, "Alt+7");
+  await picker.press(newTask, "Shift+Enter");
+  await picker.waitForFunction(() => document.querySelectorAll(".inbox[open] .inbox-list [role=option]").length === 2);
+  assert.equal(await picker.inputValue(newTask), "");
+  assert.deepEqual(await confirmed(0), [], "creating asks nothing");
+  // Complete the duplicate (Backspace in the list), then select the INBOX task again for the sort chips below.
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  });
+  await picker.press(".inbox-list", "Backspace");
+  await picker.waitForFunction(() => document.querySelectorAll(".inbox-list [role=option]").length === 1);
+  await picker.click('.inbox-list [role=option]:has-text("INBOXに追加したタスク")');
   // A sort chip moves it to the end of that category.
   await picker.click('.sort-chips button:has-text("SOMEDAY")');
   await picker.waitForSelector('.task-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
@@ -168,13 +233,14 @@ try {
   await management.waitForSelector(".task-table tbody tr");
   assert.equal(await visibleOnAllWorkspaces("management"), true, "management is on every workspace");
   const rows = await management.locator(".task-table tbody tr[aria-selected]").count();
-  assert.equal(rows, 5, "3 seeded (1 completed) + 2 added; deleted one is skipped");
+  assert.equal(rows, 6, "3 seeded (1 completed) + 3 added (1 completed); deleted one is skipped");
   // Category headings, then the completed tasks under their own heading.
   assert.deepEqual(await management.locator(".task-table .group-label").allTextContents(), [
     "NOW今すぐ",
     "SOON近いうち",
     "SOMEDAYいつか",
     "NOW今すぐ",
+    "INBOX未分類",
   ]);
   await management.click('tr:has-text("いつかのタスク")');
   assert.equal(await management.getAttribute(".prio-option[aria-pressed=true]", "title"), "SOON");

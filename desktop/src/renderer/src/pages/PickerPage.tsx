@@ -3,7 +3,7 @@ import { t } from "@shared/i18n";
 import type { PickerState } from "@shared/ipc";
 import { BUFFER_OPTIONS, buildLeaveSchedule, formatHHMM, normalizeTimeInput } from "@shared/leave";
 import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_META, formatDuration, type Priority, type Task } from "@shared/task";
-import { groupTasks, type TaskListEntry } from "@shared/taskList";
+import { groupTasks, matchingName, offersCreate, type TaskListEntry } from "@shared/taskList";
 import { alertError } from "../errors";
 import { ChevronUpIcon, ClockIcon, EditIcon, PlayIcon, PlusIcon, PowerIcon, SnoozeIcon } from "../icons";
 import { SyncBadge } from "../SyncBadge";
@@ -25,6 +25,12 @@ function previewStop(leaveTime: string, bufferMinutes: number, now: Date): strin
   }
 }
 
+/** The create row's key among the task ids the arrow keys move through. */
+const CREATE_KEY = "create-row";
+
+/** DOM id of a task option, for the input's aria-activedescendant. */
+const optionId = (taskId: string) => `option-${taskId}`;
+
 /** "Quick Start": asks what to work on next. */
 export function PickerPage() {
   const [state, setState] = useState<PickerState | null>(null);
@@ -36,6 +42,12 @@ export function PickerPage() {
   const [inboxOpen, setInboxOpen] = useState(false);
   const resetInbox = useRef(true);
   const selectedRef = useRef<string | null>(null);
+  // While searching, the create row can be the selected row instead of a task (requirements §7.1).
+  const [createActive, setCreateActive] = useState(false);
+  // The selection and INBOX state before the search started, restored when the input is cleared.
+  const preSearch = useRef<{ id: string | null; inboxOpen: boolean } | null>(null);
+  // What Esc does right now: clear the input, or snooze.
+  const escape = useRef(() => {});
   const [leaveTime, setLeaveTime] = useState("");
   const [bufferMinutes, setBufferMinutes] = useState(0);
   // The leave inputs are filled once per picker window, so a later reload never overwrites what the user typed.
@@ -91,10 +103,10 @@ export function PickerPage() {
     };
   }, [load]);
 
-  // Esc: remind me again later.
+  // Esc: clear the search, or remind me again later.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing) void window.api.picker.snooze();
+      if (e.key === "Escape" && !e.isComposing) escape.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -104,8 +116,32 @@ export function PickerPage() {
   const selected = tasks.find((t) => t.id === selectedId) ?? null;
   const mainTasks = useMemo(() => tasks.filter((t) => t.priority !== "INBOX"), [tasks]);
   const inboxTasks = useMemo(() => tasks.filter((t) => t.priority === "INBOX"), [tasks]);
+  // The input filters both lists by name; an empty input shows everything (requirements §7.1).
+  const searching = newName.trim() !== "";
+  const mainMatches = useMemo(() => matchingName(mainTasks, newName), [mainTasks, newName]);
+  const inboxMatches = useMemo(() => matchingName(inboxTasks, newName), [inboxTasks, newName]);
+  const showCreate = offersCreate(tasks, newName);
+  const creating = showCreate && createActive;
+  const inboxRows = searching ? inboxMatches : inboxTasks;
+  const inboxShown = inboxRows.length > 0;
+  // INBOX opens by itself while it has matches; its own open state comes back when the search ends.
+  const inboxExpanded = searching ? inboxMatches.length > 0 : inboxOpen;
   // Arrow keys move through the rows on screen: INBOX rows only while it is open.
-  const navTasks = inboxOpen ? tasks : mainTasks;
+  const navTasks = useMemo(
+    () => (inboxExpanded ? [...mainMatches, ...inboxMatches] : mainMatches),
+    [inboxExpanded, mainMatches, inboxMatches],
+  );
+
+  // A task changed elsewhere can leave the selection on a row the search hides: select what Enter would act on.
+  useEffect(() => {
+    if (!searching || (createActive ? showCreate : navTasks.some((t) => t.id === selectedId))) return;
+    const first = navTasks[0];
+    setCreateActive(!first);
+    if (first) {
+      selectedRef.current = first.id;
+      setSelectedId(first.id);
+    }
+  }, [searching, createActive, showCreate, navTasks, selectedId]);
 
   // A selected INBOX task (just added, or picked by arrow keys) must be visible.
   const selectedInInbox = selected?.priority === "INBOX";
@@ -124,7 +160,7 @@ export function PickerPage() {
     if (added) centerTaskId.current = null;
     // The list opens already centered, without an animation.
     row.scrollIntoView({ block: first || added ? "center" : "nearest", behavior: added ? "smooth" : "auto" });
-  }, [selectedId, inboxOpen]);
+  }, [selectedId, inboxExpanded]);
 
   const select = (id: string | null) => {
     selectedRef.current = id;
@@ -134,9 +170,9 @@ export function PickerPage() {
   const intervalLabel = durationLabel(state?.intervalMs ?? 30 * 60_000);
   const snoozeLabel = durationLabel(state?.snoozeMs ?? 5 * 60_000);
   // INBOX has its own collapsed list below; while dragging, its heading still shows at the end as a drop target.
-  const groups = useMemo(() => groupTasks(mainTasks), [mainTasks]);
-  // A row dragged under another heading changes priority (requirements §5.5).
-  const drag = useTaskDrag(groups, (drop) => window.api.tasks.move(drop, true));
+  const groups = useMemo(() => groupTasks(mainMatches), [mainMatches]);
+  // A row dragged under another heading changes priority (requirements §5.5). Not while searching, like management.
+  const drag = useTaskDrag(groups, (drop) => window.api.tasks.move(drop, true), !searching);
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -156,6 +192,10 @@ export function PickerPage() {
       const task = await window.api.tasks.add({ name: newName, priority: addPriority, memo: "" });
       setNewName("");
       setAddPriority(DEFAULT_PRIORITY);
+      // The search ends with the new task selected, not the one from before the search.
+      setCreateActive(false);
+      if (preSearch.current) setInboxOpen(preSearch.current.inboxOpen);
+      preSearch.current = null;
       centerTaskId.current = task.id;
       await load(task.id);
     });
@@ -202,17 +242,53 @@ export function PickerPage() {
     });
 
   const toggleInbox = () => {
+    // While searching, INBOX follows its matches.
+    if (searching) return;
     // Closing hides the selected INBOX task, so the selection goes back to the main list.
     if (inboxOpen && selectedInInbox) select(mainTasks[0]?.id ?? null);
     setInboxOpen(!inboxOpen);
   };
 
+  /** Typing selects the first match (main list first), or the create row when nothing matches. */
+  function changeQuery(value: string) {
+    const wasSearching = searching;
+    const nowSearching = value.trim() !== "";
+    if (!wasSearching && nowSearching) preSearch.current = { id: selectedRef.current, inboxOpen };
+    setNewName(value);
+    if (nowSearching) {
+      const first = matchingName(mainTasks, value)[0] ?? matchingName(inboxTasks, value)[0];
+      setCreateActive(!first);
+      if (first) select(first.id);
+    } else if (wasSearching) {
+      // Back to the selection from before the search, so Enter on the empty input still resumes it.
+      const saved = preSearch.current;
+      preSearch.current = null;
+      setCreateActive(false);
+      if (saved) {
+        setInboxOpen(saved.inboxOpen);
+        if (saved.id && tasks.some((t) => t.id === saved.id)) select(saved.id);
+      }
+    }
+  }
+
+  useEffect(() => {
+    escape.current = newName ? () => changeQuery("") : () => void window.api.picker.snooze();
+  });
+
+  /** One row up or down; the create row comes first, and only the input can reach it. */
+  function moveSelection(step: -1 | 1, withCreate: boolean) {
+    const keys = [...(withCreate && showCreate ? [CREATE_KEY] : []), ...navTasks.map((t) => t.id)];
+    const index = keys.indexOf((creating ? CREATE_KEY : selectedId) ?? "");
+    const next = keys[index < 0 ? 0 : Math.min(Math.max(index + step, 0), keys.length - 1)];
+    if (!next) return;
+    setCreateActive(next === CREATE_KEY);
+    if (next !== CREATE_KEY) select(next);
+  }
+
   function onListKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const index = navTasks.findIndex((t) => t.id === selectedId);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const next = e.key === "ArrowDown" ? Math.min(index + 1, navTasks.length - 1) : Math.max(index - 1, 0);
-      if (navTasks[next]) select(navTasks[next].id);
+      moveSelection(e.key === "ArrowDown" ? 1 : -1, false);
     } else if (e.key === "Enter") {
       e.preventDefault();
       void startSession(selected);
@@ -231,10 +307,18 @@ export function PickerPage() {
       setAddPriority(chosen);
       return;
     }
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    // Enter on an empty input starts the selected task (the previous one by default).
-    if (newName.trim()) void addTask();
-    else void startSession(selected);
+    // The IME uses the arrow keys and Enter while composing.
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      moveSelection(e.key === "ArrowDown" ? 1 : -1, true);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      // Shift+Enter always creates, even when a task has that name. Enter acts on the selected row: on an empty
+      // input that is the selected task (the previous one by default).
+      if (e.shiftKey || creating) void addTask();
+      else void startSession(selected);
+    }
   }
 
   const stopPreview = state?.leave
@@ -266,7 +350,7 @@ export function PickerPage() {
               {text.resumeMeta(formatDuration(lastTask.totalMinutes), lastTask.sessionCount)}
             </span>
           </span>
-          {selectedId === lastTask.id && (
+          {selectedId === lastTask.id && !searching && (
             <span className="resume-kbd" title={text.resumeKbdTitle}>
               Enter
             </span>
@@ -337,12 +421,23 @@ export function PickerPage() {
           ref={inputRef}
           className="field"
           value={newName}
-          onChange={(e) => setNewName(e.target.value)}
+          onChange={(e) => changeQuery(e.target.value)}
           onKeyDown={onInputKeyDown}
-          placeholder={common.newTaskPlaceholder}
-          aria-label={common.newTask}
+          placeholder={text.searchPlaceholder}
+          aria-label={text.searchLabel}
+          // A combobox: focus stays here while the arrow keys move the selection through the lists below.
+          role="combobox"
+          aria-expanded
+          aria-autocomplete="list"
+          aria-controls={[showCreate && "picker-create", "picker-tasks", inboxShown && "picker-inbox"]
+            .filter(Boolean)
+            .join(" ")}
+          aria-activedescendant={
+            creating ? CREATE_KEY : selected && navTasks.includes(selected) ? optionId(selected.id) : undefined
+          }
+          aria-keyshortcuts="Shift+Enter"
         />
-        <button type="button" className="btn btn-icon" onClick={addTask} aria-label={text.addTask}>
+        <button type="button" className="btn btn-icon" onClick={addTask} aria-label={text.createTask}>
           <PlusIcon />
         </button>
       </div>
@@ -366,23 +461,66 @@ export function PickerPage() {
         ))}
       </div>
 
+      {/* Pinned above the list so it never scrolls away; it shows the category the task is created in. */}
+      {showCreate && (
+        <div id="picker-create" role="listbox" aria-label={text.createTask}>
+          <div
+            id={CREATE_KEY}
+            className="task-option create-row"
+            role="option"
+            aria-selected={creating}
+            // Keep the focus in the input.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void addTask()}
+          >
+            <PlusIcon />
+            {/* Flex items centered on one line: the text parts shrink with an ellipsis, the chip keeps its size. */}
+            <span className="create-text" title={newName.trim()}>
+              {text
+                .createRow(
+                  newName.trim(),
+                  // The chosen chip itself, shown as it looks pressed above (a span: an option holds no buttons).
+                  <span
+                    key="category"
+                    className="category-chip chosen"
+                    style={{ "--chip": PRIORITY_META[addPriority].dot } as CSSProperties}
+                  >
+                    {PRIORITY_META[addPriority].shortName}
+                  </span>,
+                )
+                .map((part, i) =>
+                  typeof part === "string" ? (
+                    <span key={i} className="ellipsis">
+                      {part}
+                    </span>
+                  ) : (
+                    part
+                  ),
+                )}
+            </span>
+            <kbd className="kbd">Shift+Enter</kbd>
+          </div>
+        </div>
+      )}
+
       <div ref={listsRef} className="task-lists">
         <div
           ref={listRef}
-          className="task-list scroll scroll-fade"
+          id="picker-tasks"
+          className="scroll-fade task-list scroll"
           role="listbox"
           tabIndex={0}
           aria-label={common.taskList}
           onKeyDown={onListKeyDown}
         >
-          {tasks.length === 0 && <p className="list-empty">{text.empty}</p>}
+          {tasks.length === 0 && !searching && <p className="list-empty">{text.empty}</p>}
           <TaskDragContext drag={drag}>
             {drag.entries.map((entry, index) => (
               <PickerLine
                 key={entry.key}
                 entry={entry}
                 first={index === 0}
-                selected={entry.key === selectedId}
+                selected={entry.key === selectedId && !creating}
                 dropPriority={entry.key === drag.activeId ? drag.overPriority : null}
                 onSelect={select}
                 onStart={(task) => void startSession(task)}
@@ -391,8 +529,8 @@ export function PickerPage() {
           </TaskDragContext>
         </div>
 
-        {inboxTasks.length > 0 && (
-          <details className="inbox" open={inboxOpen}>
+        {inboxShown && (
+          <details className="inbox" open={inboxExpanded}>
             {/* React owns the open state: the summary toggles it instead of the browser. */}
             <summary
               onClick={(e) => {
@@ -403,25 +541,27 @@ export function PickerPage() {
               <span className="group-dot" style={{ background: PRIORITY_META.INBOX.dot }} />
               {PRIORITY_META.INBOX.shortName}
               {text.showPriorityLabel && <span className="jp">{priority.INBOX}</span>}
-              <span className="inbox-count">{inboxTasks.length}</span>
+              <span className="inbox-count">{inboxRows.length}</span>
               <span className="inbox-hint">
-                {inboxOpen ? text.inboxClose : text.inboxOpen}
+                {inboxExpanded ? text.inboxClose : text.inboxOpen}
                 <ChevronUpIcon />
               </span>
             </summary>
             <div
+              id="picker-inbox"
               className="inbox-list scroll"
               role="listbox"
               tabIndex={0}
               aria-label={text.inboxTasks}
               onKeyDown={onListKeyDown}
             >
-              {inboxTasks.map((task) => (
+              {inboxRows.map((task) => (
                 <div
                   key={task.id}
+                  id={optionId(task.id)}
                   className="task-option"
                   role="option"
-                  aria-selected={task.id === selectedId}
+                  aria-selected={task.id === selectedId && !creating}
                   onClick={() => select(task.id)}
                   onDoubleClick={() => void startSession(task)}
                 >
@@ -432,7 +572,7 @@ export function PickerPage() {
                 </div>
               ))}
             </div>
-            {selected && selectedInInbox && (
+            {selected && selectedInInbox && !creating && (
               <div className="sort-chips" role="group" aria-label={text.sortTo}>
                 <span aria-hidden>{text.sortTo}</span>
                 {PRIORITIES.filter((p) => p !== "INBOX").map((p) => (
@@ -466,7 +606,7 @@ export function PickerPage() {
           {text.start(intervalLabel)}
         </button>
         <div className="secondary-row">
-          <button type="button" className="btn btn-outline" onClick={() => void window.api.picker.snooze()}>
+          <button type="button" className="btn-outline btn" onClick={() => void window.api.picker.snooze()}>
             <SnoozeIcon />
             {text.snooze(
               snoozeLabel,
@@ -475,11 +615,11 @@ export function PickerPage() {
               </span>,
             )}
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => void window.api.nav.openManagement()}>
+          <button type="button" className="btn-outline btn" onClick={() => void window.api.nav.openManagement()}>
             <EditIcon />
             {common.manageTasks}
           </button>
-          <button type="button" className="btn btn-outline" onClick={exitApp}>
+          <button type="button" className="btn-outline btn" onClick={exitApp}>
             <PowerIcon />
             {common.quit}
           </button>
@@ -524,6 +664,7 @@ function PickerLine({
       style={
         dropPriority ? { ...style, boxShadow: `inset 4px 0 0 ${PRIORITY_META[dropPriority].dot}, var(--lift)` } : style
       }
+      id={optionId(task.id)}
       className={isDragging ? "task-option dragging" : "task-option"}
       role="option"
       aria-selected={selected}
