@@ -99,13 +99,14 @@ To change your passphrase or create a new recovery key, use "Encryption…" in t
 
 Pick one task in "What's your focus now?" and start it. The same window comes back after 30 minutes.
 
-| Action                         | What it does                                                                                |
-| ------------------------------ | ------------------------------------------------------------------------------------------- |
-| Type in the field, press Enter | Add a task                                                                                  |
-| Enter / double-click           | Start the selected task for 30 minutes (Enter with the field empty continues the last task) |
-| Esc / close the window         | Show the window again in 5 minutes (snooze)                                                 |
-| Backspace                      | Mark the selected task as done                                                              |
-| Drag                           | Reorder tasks. Drop under another category's heading to change the category too             |
+| Action                 | What it does                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| Type in the field      | Filter by task name. Completed tasks show below (Enter reopens and starts one)              |
+| Shift+Enter            | Create a task with that name (asks first if a completed task has the same name)             |
+| Enter / double-click   | Start the selected task for 30 minutes (Enter with the field empty continues the last task) |
+| Esc / close the window | Show the window again in 5 minutes (snooze)                                                 |
+| Backspace              | Mark the selected task as done                                                              |
+| Drag                   | Reorder tasks. Drop under another category's heading to change the category too             |
 
 Tasks are grouped into six categories: NOW, ROUTINE, SOONER, ANYTIME, SOMEDAY and BREAK.
 
