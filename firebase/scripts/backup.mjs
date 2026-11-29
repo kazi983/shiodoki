@@ -23,7 +23,7 @@ import { getAuth } from "firebase-admin/auth";
 import { Timestamp, getFirestore } from "firebase-admin/firestore";
 
 export const PROJECT_ID = "shiodoki-e4e8f";
-const PRIORITIES = ["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK"];
+const PRIORITIES = ["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK", "INBOX"];
 
 /** Reads everything of `uid` and returns { raw, store, counts }. `passphrase` is asked only if something is encrypted. */
 export async function backup(db, uid, askPassphrase) {

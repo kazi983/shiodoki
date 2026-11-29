@@ -231,7 +231,8 @@ try {
   const added = (await poll(remoteTasks, (t) => t.some((x) => x.name === "PCで追加"), "task from PC")).find(
     (x) => x.name === "PCで追加",
   );
-  assert.equal(added.priority, "NOW");
+  // New tasks start in INBOX (requirements §5.5); the rules accept it.
+  assert.equal(added.priority, "INBOX");
   await poll(
     async () => picker.locator(".sync-badge").textContent(),
     (t) => t.includes("同期済み"),
@@ -248,7 +249,8 @@ try {
   await picker.screenshot({ path: join(shots, "fb-2-picker-synced.png") });
 
   // ---- 3. session + PC status ----
-  await picker.click('.task-list [role=option]:has-text("PCで追加")');
+  // In the INBOX list, which opened to show it.
+  await picker.click('.inbox-list [role=option]:has-text("PCで追加")');
   await picker.fill('input[aria-label="離席時刻"]', "2359");
   await picker.click(".start-btn");
   await windowFor(app, "overlay");
@@ -304,7 +306,8 @@ try {
   await unlock.click("button[type=submit]");
   const picker3 = await windowFor(app, "picker");
   await picker3.waitForSelector('.task-list .task-name:has-text("スマホで名前を変更")');
-  await picker3.waitForSelector('.task-list .task-name:has-text("PCで追加")');
+  // The last task is selected, so INBOX opens to show it.
+  await picker3.waitForSelector('.inbox[open] .task-name:has-text("PCで追加")');
 
   // The tray cannot be clicked from Playwright: open the tray's "暗号化…" page with the app's own preload.
   await app.evaluate(

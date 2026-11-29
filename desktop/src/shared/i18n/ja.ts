@@ -29,6 +29,7 @@ export const ja = {
     ANYTIME: "いつでも",
     SOMEDAY: "いつか",
     BREAK: "休憩",
+    INBOX: "未分類",
   },
   units: {
     minutes: (n: number) => `${n}分`,
@@ -84,6 +85,16 @@ export const ja = {
     workUntil: <T>(time: T): (string | T)[] => [time, " に作業ストップ"],
     enterTime: "時刻を入力",
     addTask: "タスクを追加",
+    /** The category chips next to the input; Alt+1..7 picks one. */
+    addCategory: "追加する分類",
+    categoryChipTitle: (label: string, key: number) => `${label}（Alt+${key}）`,
+    /** The INBOX bar below the list. */
+    inboxOpen: "開いて仕分ける",
+    inboxClose: "閉じる",
+    inboxTasks: "INBOX のタスク",
+    /** Before the chips that move the selected INBOX task. */
+    sortTo: "移す",
+    sortChipLabel: (name: string, category: string) => `${name} を ${category} に移す`,
     empty: "タスクがありません。上の入力欄から追加してください。",
     start: (interval: string) => `${interval}はじめる`,
     snooze: <T>(delay: string, kbd: T): (string | T)[] => [`${delay}後に `, kbd],
@@ -258,6 +269,8 @@ export const ja = {
     bufferOption: (minutes: number) => (minutes === 0 ? "直前まで" : `${minutes}分前`),
     signInToSync: "Google でログインして同期…",
     encryption: "暗号化…",
+    /** One-time item for v0.35; removed in the next release. */
+    moveNowToInbox: "NOW をすべて INBOX に移す…",
     /** Both languages, so the menu can be found whichever language is shown. */
     language: "言語 / Language",
     /** The app's clock differs from the OS (old time zone data in Electron); minutes is app minus OS. */
@@ -281,6 +294,12 @@ export const ja = {
     migrateConfirm: (count: number) => `この PC のタスク ${count} 件を Firebase にコピーしますか？`,
     migrateDetail: (source: string) => `読み込み元: ${source}\n累計時間もそのまま引き継ぎます。`,
     migrateFailed: (reason: string) => `タスクをコピーできませんでした: ${reason}`,
+    moveNowTitle: "NOW を INBOX に移す",
+    moveNowConfirm: (count: number) => `未完了の NOW のタスク ${count} 件を INBOX に移しますか？`,
+    moveNowDetail:
+      "NOW は「今日やる」ものになりました。移したあと、今日やるものだけ NOW に戻してください。完了済みのタスクは動かしません。",
+    moveNowButton: "INBOX に移す",
+    moveNowNone: "NOW に未完了のタスクはありません。",
     alreadyRunning: "Shiodoki はすでに起動しています。",
     bringToFront: "前面に表示",
   },

@@ -84,11 +84,14 @@ describe("tasks", () => {
     await assertFails(setDoc(doc(dbAs(BOB), `users/${ALICE}/tasks/t2`), newTask()));
   });
 
-  test.each(["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK"])("accepts priority %s", async (priority) => {
-    await assertSucceeds(setDoc(doc(dbAs(ALICE), `users/${ALICE}/tasks/t1`), newTask({ priority })));
-  });
+  test.each(["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK", "INBOX"])(
+    "accepts priority %s",
+    async (priority) => {
+      await assertSucceeds(setDoc(doc(dbAs(ALICE), `users/${ALICE}/tasks/t1`), newTask({ priority })));
+    },
+  );
 
-  test.each(["なし", "", "HIGH", "now"])("rejects priority %j", async (priority) => {
+  test.each(["なし", "", "HIGH", "now", "inbox"])("rejects priority %j", async (priority) => {
     await assertFails(setDoc(doc(dbAs(ALICE), `users/${ALICE}/tasks/t1`), newTask({ priority })));
   });
 

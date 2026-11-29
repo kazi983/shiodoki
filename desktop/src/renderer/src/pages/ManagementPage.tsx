@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { t } from "@shared/i18n";
-import { PRIORITIES, PRIORITY_META, formatDuration, type Priority, type Task } from "@shared/task";
+import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_META, formatDuration, type Priority, type Task } from "@shared/task";
 import { groupTasks, stepDrop, type TaskListEntry } from "@shared/taskList";
 import { alertError } from "../errors";
 import { BackIcon, SearchIcon, TrashIcon } from "../icons";
@@ -103,7 +103,7 @@ export function ManagementPage() {
         await window.api.dialog.alert(text.emptyNameTitle, text.emptyNameMessage);
         return;
       }
-      await window.api.tasks.add({ name: newName, priority: "NOW", memo: "" });
+      await window.api.tasks.add({ name: newName, priority: DEFAULT_PRIORITY, memo: "" });
       // Keep the focus here so Enter adds the next task.
       setNewName("");
       addRef.current?.focus();

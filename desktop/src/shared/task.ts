@@ -9,11 +9,12 @@ import { t } from "./i18n";
  * Fixed priorities (requirements §5.5), in display order. The UI calls them categories (分類 /
  * Category); the field and the code keep the name priority.
  */
-export const PRIORITIES = ["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK"] as const;
+export const PRIORITIES = ["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK", "INBOX"] as const;
 
 export type Priority = (typeof PRIORITIES)[number];
 
-export const DEFAULT_PRIORITY: Priority = "NOW";
+/** Every new task starts unsorted (requirements §5.5, v0.35); it was NOW before. */
+export const DEFAULT_PRIORITY: Priority = "INBOX";
 
 /**
  * shortName: the key as shown in the UI, the same in every language (SOONER shows as SOON; the
@@ -27,6 +28,7 @@ export const PRIORITY_META: Record<Priority, { shortName: string; dot: string; c
   ANYTIME: { shortName: "ANYTIME", dot: "#4fd1a5", chipFg: "#b6f0db", chipBg: "#16342b" },
   SOMEDAY: { shortName: "SOMEDAY", dot: "#8b93a7", chipFg: "#c9d1e6", chipBg: "#262e42" },
   BREAK: { shortName: "BREAK", dot: "#c08cff", chipFg: "#e6d3ff", chipBg: "#2e2142" },
+  INBOX: { shortName: "INBOX", dot: "#d6dbe4", chipFg: "#eef1f6", chipBg: "#2c3240" },
 };
 
 export type UpdatedBy = "desktop" | "android" | "migration";

@@ -140,10 +140,26 @@ try {
   assert.deepEqual(await picker.locator(".group-label").allTextContents(), ["SOON近いうち"]);
   assert.equal(await visibleOnAllWorkspaces("picker"), true, "picker is on every workspace");
 
-  // ---- add from the picker ----
-  await picker.fill('input[aria-label="新しいタスク"]', "E2Eで追加したタスク");
-  await picker.press('input[aria-label="新しいタスク"]', "Enter");
+  // ---- add from the picker: Alt+1 picks NOW for one task, then the chips go back to INBOX ----
+  const newTask = 'input[aria-label="新しいタスク"]';
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "INBOX");
+  await picker.press(newTask, "Alt+1");
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "NOW");
+  await picker.fill(newTask, "E2Eで追加したタスク");
+  await picker.press(newTask, "Enter");
   await picker.waitForSelector('.task-list [aria-selected=true]:has-text("E2Eで追加したタスク")');
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "INBOX");
+
+  // ---- a task added without a choice goes to INBOX, which opens to show it ----
+  await picker.fill(newTask, "INBOXに追加したタスク");
+  await picker.press(newTask, "Enter");
+  await picker.waitForSelector('.inbox[open] .inbox-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
+  assert.equal(await picker.textContent(".inbox-count"), "1");
+  await picker.screenshot({ path: join(shots, "1c-picker-inbox.png") });
+  // A sort chip moves it to the end of that category.
+  await picker.click('.sort-chips button:has-text("SOMEDAY")');
+  await picker.waitForSelector('.task-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
+  assert.equal(await picker.locator(".inbox").count(), 0, "no INBOX bar without INBOX tasks");
 
   // ---- management ----
   await picker.click("text=タスク管理");
@@ -152,11 +168,12 @@ try {
   await management.waitForSelector(".task-table tbody tr");
   assert.equal(await visibleOnAllWorkspaces("management"), true, "management is on every workspace");
   const rows = await management.locator(".task-table tbody tr[aria-selected]").count();
-  assert.equal(rows, 4, "3 seeded (1 completed) + 1 added; deleted one is skipped");
+  assert.equal(rows, 5, "3 seeded (1 completed) + 2 added; deleted one is skipped");
   // Category headings, then the completed tasks under their own heading.
   assert.deepEqual(await management.locator(".task-table .group-label").allTextContents(), [
     "NOW今すぐ",
     "SOON近いうち",
+    "SOMEDAYいつか",
     "NOW今すぐ",
   ]);
   await management.click('tr:has-text("いつかのタスク")');
@@ -224,7 +241,7 @@ try {
   assert.equal(await pickerEn.evaluate(() => document.documentElement.lang), "en");
   assert.match(await pickerEn.locator(".resume-card").textContent(), /Continue last task.* · 1 session(?!s)/);
   // English shows only the priority key in group headings.
-  assert.deepEqual(await pickerEn.locator(".group-label").allTextContents(), ["NOW", "SOON", "ANYTIME"]);
+  assert.deepEqual(await pickerEn.locator(".group-label").allTextContents(), ["NOW", "SOON", "ANYTIME", "SOMEDAY"]);
   await pickerEn.screenshot({ path: join(shots, "5-picker-en.png") });
 
   await pickerEn.click("text=Manage tasks");

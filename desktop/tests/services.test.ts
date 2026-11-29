@@ -104,6 +104,32 @@ describe("TaskService with JSON file", () => {
     expect((await service.update(b.id, { name: "B2" })).sortOrder).toBe(moved.sortOrder);
   });
 
+  test("moveAll moves the open tasks of one priority to the end of another, in order", async () => {
+    let clock = Date.parse("2026-10-06T09:00:00.000Z");
+    const now = () => new Date((clock += 1000));
+    const changed = vi.fn();
+    const service = new TaskService(new JsonFileTaskRepository(join(dir, "store.json")), changed, now);
+    const memo = await service.add({ name: "Memo", priority: "INBOX", memo: "" });
+    const a = await service.add({ name: "A", priority: "NOW", memo: "" });
+    const b = await service.add({ name: "B", priority: "NOW", memo: "" });
+    const done = await service.add({ name: "Done", priority: "NOW", memo: "" });
+    await service.complete(done.id);
+    await service.add({ name: "Soon", priority: "SOONER", memo: "" });
+    changed.mockClear();
+
+    expect(await service.moveAll("NOW", "INBOX")).toBe(2);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect((await service.listIncomplete()).map((t) => t.name)).toEqual(["Soon", "Memo", "A", "B"]);
+    expect((await service.get(a.id)).sortOrder).toBeGreaterThan(memo.sortOrder!);
+    expect((await service.get(b.id)).sortOrder).toBeGreaterThan((await service.get(a.id)).sortOrder!);
+    expect((await service.get(done.id)).priority).toBe("NOW");
+
+    // Nothing left to move: no write.
+    changed.mockClear();
+    expect(await service.moveAll("NOW", "INBOX")).toBe(0);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   test("move writes a drop; a completed task only changes priority", async () => {
     let clock = Date.parse("2026-10-06T09:00:00.000Z");
     const now = () => new Date((clock += 1000));
