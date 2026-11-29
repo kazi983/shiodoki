@@ -46,7 +46,7 @@ service cloud.firestore {
         // Task names and memos are end-to-end encrypted; an empty memo stays empty.
         && isEncryptedName(d.name)
         && (d.memo == '' || (isCiphertext(d.memo) && d.memo.size() <= 21000))
-        && d.priority in ['NOW', 'ROUTINE', 'SOONER', 'ANYTIME', 'SOMEDAY', 'BREAK']
+        && d.priority in ['NOW', 'ROUTINE', 'SOONER', 'ANYTIME', 'SOMEDAY', 'BREAK', 'INBOX']
         && d.completed is bool
         && isNullOrTimestamp(d.completedAt)
         && d.deleted is bool
