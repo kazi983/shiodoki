@@ -334,7 +334,7 @@ async function offerMigration(bridge: DataBridge, repo: FirestoreTaskRepository)
 }
 
 /**
- * Tray "Move all NOW tasks to INBOX": NOW became "do today" in v0.33, so the NOW tasks from before are unsorted.
+ * Tray "Move all NOW tasks to INBOX": NOW became "do today" in v0.35, so the NOW tasks from before are unsorted.
  * Asks first. One-time: remove it (and its tray item and texts) in the next release.
  */
 async function moveNowToInbox(tasks: TaskService, windows: WindowManager): Promise<void> {

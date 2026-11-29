@@ -7,7 +7,7 @@ import { LANGUAGE_SETTINGS, type LanguageSetting } from "./settings";
 export interface TrayActions {
   openPicker(): void;
   openManagement(): void;
-  /** One-time move of the open NOW tasks to INBOX (requirements v0.33). Remove in the next release. */
+  /** One-time move of the open NOW tasks to INBOX (requirements v0.35). Remove in the next release. */
   moveNowToInbox(): void;
   restart(): void;
   exit(): void;

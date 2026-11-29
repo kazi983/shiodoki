@@ -13,7 +13,7 @@ export const PRIORITIES = ["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BR
 
 export type Priority = (typeof PRIORITIES)[number];
 
-/** Every new task starts unsorted (requirements §5.5, v0.33); it was NOW before. */
+/** Every new task starts unsorted (requirements §5.5, v0.35); it was NOW before. */
 export const DEFAULT_PRIORITY: Priority = "INBOX";
 
 /**

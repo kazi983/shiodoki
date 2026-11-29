@@ -109,7 +109,7 @@ export class TaskService {
 
   /**
    * Move every open task of `from` to the end of `to`, keeping their order. Completed tasks stay. Returns how many
-   * moved. Used once by the tray item that moves NOW to INBOX (requirements v0.33).
+   * moved. Used once by the tray item that moves NOW to INBOX (requirements v0.35).
    */
   async moveAll(from: Priority, to: Priority): Promise<number> {
     const tasks = await this.repo.listTasks();
@@ -147,9 +147,10 @@ export class TaskService {
     this.onChanged();
   }
 
-  /** Time worked per task since the start of the work day. */
-  async todaySummary(): Promise<DaySummary> {
-    return summarizeSessions(await this.repo.listSessionsSince(startOfWorkDay(this.now())));
+  /** Time worked per task since the start of the work day; `running` adds a session not recorded yet. */
+  async todaySummary(running: SessionRecord | null = null): Promise<DaySummary> {
+    const sessions = await this.repo.listSessionsSince(startOfWorkDay(this.now()));
+    return summarizeSessions(running ? [...sessions, running] : sessions);
   }
 
   async getPreferences(): Promise<Preferences> {
