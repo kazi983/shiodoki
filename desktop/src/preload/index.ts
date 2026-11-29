@@ -22,7 +22,7 @@ const api: DesktopApi = {
     update: (id, patch) => ipcRenderer.invoke(IPC.tasksUpdate, id, patch),
     move: (drop, keepPosition) => ipcRenderer.invoke(IPC.tasksMove, drop, keepPosition),
     complete: (id) => ipcRenderer.invoke(IPC.tasksComplete, id),
-    reopen: (id) => ipcRenderer.invoke(IPC.tasksReopen, id),
+    reopen: (id, priority) => ipcRenderer.invoke(IPC.tasksReopen, id, priority),
     remove: (id) => ipcRenderer.invoke(IPC.tasksRemove, id),
     onChanged: (listener) => subscribe(IPC.tasksChanged, listener),
   },
@@ -70,6 +70,7 @@ const api: DesktopApi = {
   },
   dialog: {
     confirm: (title, message) => ipcRenderer.invoke(IPC.dialogConfirm, title, message),
+    choose: (title, message, buttons) => ipcRenderer.invoke(IPC.dialogChoose, title, message, buttons),
     alert: (title, message) => ipcRenderer.invoke(IPC.dialogAlert, title, message),
   },
 };

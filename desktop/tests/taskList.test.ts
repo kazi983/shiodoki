@@ -1,12 +1,15 @@
 import { describe, expect, test } from "vitest";
 import type { Task } from "@shared/task";
 import {
+  COMPLETED_MATCH_LIMIT,
+  completedMatches,
   dropOf,
   entriesOf,
   groupTasks,
   matchingName,
   moved,
   offersCreate,
+  sameName,
   stepDrop,
   withoutEmptyHeadings,
 } from "@shared/taskList";
@@ -95,5 +98,33 @@ describe("picker search (requirements §7.1)", () => {
     expect(offersCreate(tasks, " write DOCS ")).toBe(false);
     expect(offersCreate(tasks, "  ")).toBe(false);
     expect(offersCreate([], "new")).toBe(true);
+  });
+
+  test("finds the first task with exactly that name", () => {
+    expect(sameName(tasks, " code REVIEW ")?.id).toBe("a");
+    expect(sameName(tasks, "review")).toBeUndefined();
+    expect(sameName(tasks, "  ")).toBeUndefined();
+  });
+
+  describe("completed matches", () => {
+    const done = (id: string, name: string, day: number) => ({
+      ...named(id, name),
+      completed: true,
+      completedAt: `2026-11-${String(day).padStart(2, "0")}T00:00:00.000Z`,
+    });
+
+    test("newest completion first, nothing for an empty input", () => {
+      const list = [done("old", "Report draft", 1), done("new", "Monthly report", 20), done("x", "Docs", 25)];
+      expect(completedMatches(list, "report")).toEqual({ rows: [list[1], list[0]], total: 2 });
+      expect(completedMatches(list, "  ")).toEqual({ rows: [], total: 0 });
+    });
+
+    test("at most the limit, exact names first so they are never cut off", () => {
+      const list = [done("exact", "Report", 1), ...[2, 3, 4, 5, 6, 7].map((d) => done(`r${d}`, `Report ${d}`, d))];
+      const { rows, total } = completedMatches(list, "report");
+      expect(total).toBe(7);
+      expect(ids(rows)).toEqual(["exact", "r7", "r6", "r5", "r4"]);
+      expect(rows).toHaveLength(COMPLETED_MATCH_LIMIT);
+    });
   });
 });

@@ -35,6 +35,14 @@ export class TaskService {
     return tasks.filter((t) => !t.deleted && !t.completed).sort(compareTasks);
   }
 
+  /** Completed tasks, newest completion first: the picker searches them too (requirements §7.1). */
+  async listCompleted(): Promise<Task[]> {
+    const tasks = await this.repo.listTasks();
+    return tasks
+      .filter((t) => !t.deleted && t.completed)
+      .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
+  }
+
   async listAll(): Promise<Task[]> {
     const tasks = await this.repo.listTasks();
     return tasks.filter((t) => !t.deleted).sort(compareTasksForManagement);
@@ -129,9 +137,19 @@ export class TaskService {
     this.onChanged();
   }
 
-  async reopen(id: string): Promise<void> {
+  /**
+   * Back to the open tasks. With `priority` the task also moves to the end of it, in the same write, so it never
+   * stays reopened in its old category when the move fails (requirements §7.1).
+   */
+  async reopen(id: string, priority?: Priority): Promise<void> {
     await this.get(id);
-    await this.repo.updateTask(id, { completed: false, completedAt: null });
+    const patch: TaskPatch = { completed: false, completedAt: null };
+    if (priority !== undefined) {
+      if (!isPriority(priority)) throw new Error(t().validation.invalidPriority);
+      patch.priority = priority;
+      patch.sortOrder = endSortOrder(await this.repo.listTasks(), priority, this.now(), id);
+    }
+    await this.repo.updateTask(id, patch);
     this.onChanged();
   }
 

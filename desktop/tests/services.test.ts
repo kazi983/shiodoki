@@ -157,6 +157,30 @@ describe("TaskService with JSON file", () => {
     await expect(service.move({ taskId: c.id, priority: "HIGH" as never, orderedIds: [] }, true)).rejects.toThrow();
   });
 
+  test("listCompleted is newest first; reopen into a priority puts the task at its end in one write", async () => {
+    let clock = Date.parse("2026-10-06T09:00:00.000Z");
+    const now = () => new Date((clock += 1000));
+    const changed = vi.fn();
+    const service = new TaskService(new JsonFileTaskRepository(join(dir, "store.json")), changed, now);
+    const old = await service.add({ name: "Old", priority: "NOW", memo: "" });
+    const inbox = await service.add({ name: "Inbox", priority: "INBOX", memo: "" });
+    const recent = await service.add({ name: "Recent", priority: "SOMEDAY", memo: "" });
+    const gone = await service.add({ name: "Gone", priority: "NOW", memo: "" });
+    await service.complete(old.id);
+    await service.complete(recent.id);
+    await service.complete(gone.id);
+    await service.remove(gone.id);
+    expect((await service.listCompleted()).map((t) => t.name)).toEqual(["Recent", "Old"]);
+
+    changed.mockClear();
+    await service.reopen(old.id, "INBOX");
+    expect(changed).toHaveBeenCalledTimes(1);
+    const reopened = await service.get(old.id);
+    expect(reopened).toMatchObject({ completed: false, completedAt: null, priority: "INBOX" });
+    expect(reopened.sortOrder).toBeGreaterThan(inbox.sortOrder!);
+    expect((await service.listCompleted()).map((t) => t.name)).toEqual(["Recent"]);
+  });
+
   test("recordSession appends a session and adds minutes", async () => {
     const file = join(dir, "store.json");
     const service = new TaskService(new JsonFileTaskRepository(file));
