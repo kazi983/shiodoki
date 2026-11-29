@@ -41,6 +41,7 @@
 | いつでも ANYTIME           | Anytime                      |                                                                                                                                     |      |
 | いつか SOMEDAY             | Someday                      |                                                                                                                                     |      |
 | 休憩 BREAK                 | Break                        | 2026-10-20 追加                                                                                                                     | ✅   |
+| 未分類 INBOX               | Inbox                        | 2026-11-28 追加。新しいタスクの初期値。画面に出すキーは日英とも `INBOX`                                                             |      |
 | 完了 / 完了済み            | Done / Completed             | 操作は `Mark as done`、状態・一覧は `Completed`                                                                                     |      |
 | 未完了                     | Open                         | `3 open · 5 completed`。操作「未完了に戻す」は `Reopen`                                                                             |      |
 | メモ                       | Note                         | `Memo` は和製英語寄りのため `Note`                                                                                                  |      |
