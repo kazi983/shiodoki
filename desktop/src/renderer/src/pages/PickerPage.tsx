@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { t } from "@shared/i18n";
 import type { PickerState } from "@shared/ipc";
 import { BUFFER_OPTIONS, buildLeaveSchedule, formatHHMM, normalizeTimeInput } from "@shared/leave";
-import { PRIORITY_META, formatDuration, type Priority, type Task } from "@shared/task";
+import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_META, formatDuration, type Priority, type Task } from "@shared/task";
 import { groupTasks, type TaskListEntry } from "@shared/taskList";
 import { alertError } from "../errors";
-import { ClockIcon, EditIcon, PlayIcon, PlusIcon, PowerIcon, SnoozeIcon } from "../icons";
+import { ChevronUpIcon, ClockIcon, EditIcon, PlayIcon, PlusIcon, PowerIcon, SnoozeIcon } from "../icons";
 import { SyncBadge } from "../SyncBadge";
 import { TaskDragContext, useSortableLine, useTaskDrag } from "../taskDrag";
 import { useNow } from "../useNow";
@@ -30,6 +30,12 @@ export function PickerPage() {
   const [state, setState] = useState<PickerState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  // The category of the next added task; back to INBOX after each add (requirements §5.5).
+  const [addPriority, setAddPriority] = useState<Priority>(DEFAULT_PRIORITY);
+  // INBOX is collapsed below the list; it closes each time the picker opens (requirements §7.1).
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const resetInbox = useRef(true);
+  const selectedRef = useRef<string | null>(null);
   const [leaveTime, setLeaveTime] = useState("");
   const [bufferMinutes, setBufferMinutes] = useState(0);
   // The leave inputs are filled once per picker window, so a later reload never overwrites what the user typed.
@@ -37,11 +43,13 @@ export function PickerPage() {
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // The main list and the INBOX list, to find the selected row in either.
+  const listsRef = useRef<HTMLDivElement>(null);
   // The first selection and a task just added are centered in the list; other selections only scroll into view.
   const firstSelectionShown = useRef(false);
   const centerTaskId = useRef<string | null>(null);
   const now = useNow(10_000);
-  const { common, picker: text } = t();
+  const { common, picker: text, priority } = t();
 
   const load = useCallback(async (selectId?: string) => {
     const next = await window.api.picker.getState();
@@ -51,13 +59,19 @@ export function PickerPage() {
       setLeaveTime(next.leaveInput.leaveTime ?? "");
       setBufferMinutes(next.leaveInput.bufferMinutes);
     }
-    setSelectedId((current) => {
-      const ids = next.tasks.map((t) => t.id);
-      if (selectId && ids.includes(selectId)) return selectId;
-      if (current && ids.includes(current)) return current;
-      if (next.lastSelectedTaskId && ids.includes(next.lastSelectedTaskId)) return next.lastSelectedTaskId;
-      return ids[0] ?? null;
-    });
+    const ids = next.tasks.map((t) => t.id);
+    const current = selectedRef.current;
+    let id: string | null = ids[0] ?? null;
+    if (selectId && ids.includes(selectId)) id = selectId;
+    else if (current && ids.includes(current)) id = current;
+    else if (next.lastSelectedTaskId && ids.includes(next.lastSelectedTaskId)) id = next.lastSelectedTaskId;
+    selectedRef.current = id;
+    setSelectedId(id);
+    // A newly opened picker starts with INBOX closed, unless the selected task is in it.
+    if (resetInbox.current) {
+      resetInbox.current = false;
+      setInboxOpen(next.tasks.find((t) => t.id === id)?.priority === "INBOX");
+    }
   }, []);
 
   useEffect(() => {
@@ -66,6 +80,8 @@ export function PickerPage() {
     inputRef.current?.focus();
     const offChanged = window.api.tasks.onChanged(() => void load());
     const offRefresh = window.api.picker.onRefresh(() => {
+      resetInbox.current = true;
+      setAddPriority(DEFAULT_PRIORITY);
       void load();
       inputRef.current?.focus();
     });
@@ -84,24 +100,41 @@ export function PickerPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const tasks = useMemo(() => state?.tasks ?? [], [state]);
+  const selected = tasks.find((t) => t.id === selectedId) ?? null;
+  const mainTasks = useMemo(() => tasks.filter((t) => t.priority !== "INBOX"), [tasks]);
+  const inboxTasks = useMemo(() => tasks.filter((t) => t.priority === "INBOX"), [tasks]);
+  // Arrow keys move through the rows on screen: INBOX rows only while it is open.
+  const navTasks = inboxOpen ? tasks : mainTasks;
+
+  // A selected INBOX task (just added, or picked by arrow keys) must be visible.
+  const selectedInInbox = selected?.priority === "INBOX";
+  useEffect(() => {
+    if (selectedInInbox) setInboxOpen(true);
+  }, [selectedId, selectedInInbox]);
+
   useEffect(() => {
     if (selectedId === null) return;
+    // Not rendered yet (INBOX opens in the next render): wait for inboxOpen to change.
+    const row = listsRef.current?.querySelector('[aria-selected="true"]');
+    if (!row) return;
     const first = !firstSelectionShown.current;
     firstSelectionShown.current = true;
     const added = selectedId === centerTaskId.current;
     if (added) centerTaskId.current = null;
     // The list opens already centered, without an animation.
-    listRef.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: first || added ? "center" : "nearest", behavior: added ? "smooth" : "auto" });
-  }, [selectedId]);
+    row.scrollIntoView({ block: first || added ? "center" : "nearest", behavior: added ? "smooth" : "auto" });
+  }, [selectedId, inboxOpen]);
 
-  const tasks = useMemo(() => state?.tasks ?? [], [state]);
-  const selected = tasks.find((t) => t.id === selectedId) ?? null;
+  const select = (id: string | null) => {
+    selectedRef.current = id;
+    setSelectedId(id);
+  };
   const lastTask = tasks.find((t) => t.id === state?.lastSelectedTaskId) ?? null;
   const intervalLabel = durationLabel(state?.intervalMs ?? 30 * 60_000);
   const snoozeLabel = durationLabel(state?.snoozeMs ?? 5 * 60_000);
-  const groups = useMemo(() => groupTasks(tasks), [tasks]);
+  // INBOX has its own collapsed list below; while dragging, its heading still shows at the end as a drop target.
+  const groups = useMemo(() => groupTasks(mainTasks), [mainTasks]);
   // A row dragged under another heading changes priority (requirements §5.5).
   const drag = useTaskDrag(groups, (drop) => window.api.tasks.move(drop, true));
 
@@ -120,8 +153,9 @@ export function PickerPage() {
   const addTask = () =>
     run(async () => {
       if (!newName.trim()) return;
-      const task = await window.api.tasks.add({ name: newName, priority: "NOW", memo: "" });
+      const task = await window.api.tasks.add({ name: newName, priority: addPriority, memo: "" });
       setNewName("");
+      setAddPriority(DEFAULT_PRIORITY);
       centerTaskId.current = task.id;
       await load(task.id);
     });
@@ -161,12 +195,24 @@ export function PickerPage() {
       if (await window.api.dialog.confirm(common.quit, common.quitConfirm)) await window.api.nav.exit();
     });
 
+  /** Move an INBOX task to the end of another category (the chips under the INBOX list). */
+  const sortTask = (task: Task, priority: Priority) =>
+    run(async () => {
+      await window.api.tasks.move({ taskId: task.id, priority, orderedIds: [task.id] }, false);
+    });
+
+  const toggleInbox = () => {
+    // Closing hides the selected INBOX task, so the selection goes back to the main list.
+    if (inboxOpen && selectedInInbox) select(mainTasks[0]?.id ?? null);
+    setInboxOpen(!inboxOpen);
+  };
+
   function onListKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const index = tasks.findIndex((t) => t.id === selectedId);
+    const index = navTasks.findIndex((t) => t.id === selectedId);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const next = e.key === "ArrowDown" ? Math.min(index + 1, tasks.length - 1) : Math.max(index - 1, 0);
-      if (tasks[next]) setSelectedId(tasks[next].id);
+      const next = e.key === "ArrowDown" ? Math.min(index + 1, navTasks.length - 1) : Math.max(index - 1, 0);
+      if (navTasks[next]) select(navTasks[next].id);
     } else if (e.key === "Enter") {
       e.preventDefault();
       void startSession(selected);
@@ -177,6 +223,14 @@ export function PickerPage() {
   }
 
   function onInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    // Alt+1..7 picks the category chip with that number (the display order).
+    const digit = /^Digit(\d)$/.exec(e.code);
+    const chosen = digit ? PRIORITIES[Number(digit[1]) - 1] : undefined;
+    if (e.altKey && chosen) {
+      e.preventDefault();
+      setAddPriority(chosen);
+      return;
+    }
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     // Enter on an empty input starts the selected task (the previous one by default).
     if (newName.trim()) void addTask();
@@ -292,29 +346,113 @@ export function PickerPage() {
           <PlusIcon />
         </button>
       </div>
+      <div className="category-chips" role="group" aria-label={text.addCategory}>
+        {PRIORITIES.map((p, i) => (
+          <button
+            key={p}
+            type="button"
+            className="category-chip"
+            style={{ "--chip": PRIORITY_META[p].dot } as CSSProperties}
+            aria-pressed={p === addPriority}
+            aria-keyshortcuts={`Alt+${i + 1}`}
+            title={text.categoryChipTitle(priority[p], i + 1)}
+            onClick={() => {
+              setAddPriority(p);
+              inputRef.current?.focus();
+            }}
+          >
+            {PRIORITY_META[p].shortName}
+          </button>
+        ))}
+      </div>
 
-      <div
-        ref={listRef}
-        className="task-list scroll scroll-fade"
-        role="listbox"
-        tabIndex={0}
-        aria-label={common.taskList}
-        onKeyDown={onListKeyDown}
-      >
-        {tasks.length === 0 && <p className="list-empty">{text.empty}</p>}
-        <TaskDragContext drag={drag}>
-          {drag.entries.map((entry, index) => (
-            <PickerLine
-              key={entry.key}
-              entry={entry}
-              first={index === 0}
-              selected={entry.key === selectedId}
-              dropPriority={entry.key === drag.activeId ? drag.overPriority : null}
-              onSelect={setSelectedId}
-              onStart={(task) => void startSession(task)}
-            />
-          ))}
-        </TaskDragContext>
+      <div ref={listsRef} className="task-lists">
+        <div
+          ref={listRef}
+          className="task-list scroll scroll-fade"
+          role="listbox"
+          tabIndex={0}
+          aria-label={common.taskList}
+          onKeyDown={onListKeyDown}
+        >
+          {tasks.length === 0 && <p className="list-empty">{text.empty}</p>}
+          <TaskDragContext drag={drag}>
+            {drag.entries.map((entry, index) => (
+              <PickerLine
+                key={entry.key}
+                entry={entry}
+                first={index === 0}
+                selected={entry.key === selectedId}
+                dropPriority={entry.key === drag.activeId ? drag.overPriority : null}
+                onSelect={select}
+                onStart={(task) => void startSession(task)}
+              />
+            ))}
+          </TaskDragContext>
+        </div>
+
+        {inboxTasks.length > 0 && (
+          <details className="inbox" open={inboxOpen}>
+            {/* React owns the open state: the summary toggles it instead of the browser. */}
+            <summary
+              onClick={(e) => {
+                e.preventDefault();
+                toggleInbox();
+              }}
+            >
+              <span className="group-dot" style={{ background: PRIORITY_META.INBOX.dot }} />
+              {PRIORITY_META.INBOX.shortName}
+              {text.showPriorityLabel && <span className="jp">{priority.INBOX}</span>}
+              <span className="inbox-count">{inboxTasks.length}</span>
+              <span className="inbox-hint">
+                {inboxOpen ? text.inboxClose : text.inboxOpen}
+                <ChevronUpIcon />
+              </span>
+            </summary>
+            <div
+              className="inbox-list scroll"
+              role="listbox"
+              tabIndex={0}
+              aria-label={text.inboxTasks}
+              onKeyDown={onListKeyDown}
+            >
+              {inboxTasks.map((task) => (
+                <div
+                  key={task.id}
+                  className="task-option"
+                  role="option"
+                  aria-selected={task.id === selectedId}
+                  onClick={() => select(task.id)}
+                  onDoubleClick={() => void startSession(task)}
+                >
+                  <span className="task-name ellipsis" title={task.name}>
+                    {task.name}
+                  </span>
+                  <span className="task-time">{formatDuration(task.totalMinutes)}</span>
+                </div>
+              ))}
+            </div>
+            {selected && selectedInInbox && (
+              <div className="sort-chips" role="group" aria-label={text.sortTo}>
+                <span aria-hidden>{text.sortTo}</span>
+                {PRIORITIES.filter((p) => p !== "INBOX").map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className="category-chip"
+                    style={{ "--chip": PRIORITY_META[p].dot } as CSSProperties}
+                    aria-label={text.sortChipLabel(selected.name, PRIORITY_META[p].shortName)}
+                    title={priority[p]}
+                    onClick={() => void sortTask(selected, p)}
+                    disabled={busy}
+                  >
+                    {PRIORITY_META[p].shortName}
+                  </button>
+                ))}
+              </div>
+            )}
+          </details>
+        )}
       </div>
 
       <footer className="picker-actions">

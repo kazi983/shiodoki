@@ -8,6 +8,8 @@ import {
   isPriority,
   normalizeTaskInput,
   reorderPatches,
+  SORT_ORDER_STEP,
+  type Priority,
   type Task,
   type TaskDrop,
   type TaskInput,
@@ -103,6 +105,22 @@ export class TaskService {
     for (const [id, patch] of patches) await this.repo.updateTask(id, patch);
     this.onChanged();
     return true;
+  }
+
+  /**
+   * Move every open task of `from` to the end of `to`, keeping their order. Completed tasks stay. Returns how many
+   * moved. Used once by the tray item that moves NOW to INBOX (requirements v0.33).
+   */
+  async moveAll(from: Priority, to: Priority): Promise<number> {
+    const tasks = await this.repo.listTasks();
+    const moving = tasks.filter((t) => !t.deleted && !t.completed && t.priority === from).sort(compareTasks);
+    if (moving.length === 0 || from === to) return 0;
+    const start = endSortOrder(tasks, to, this.now());
+    for (const [i, task] of moving.entries()) {
+      await this.repo.updateTask(task.id, { priority: to, sortOrder: start + i * SORT_ORDER_STEP });
+    }
+    this.onChanged();
+    return moving.length;
   }
 
   async complete(id: string): Promise<void> {

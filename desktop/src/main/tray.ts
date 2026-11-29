@@ -7,6 +7,8 @@ import { LANGUAGE_SETTINGS, type LanguageSetting } from "./settings";
 export interface TrayActions {
   openPicker(): void;
   openManagement(): void;
+  /** One-time move of the open NOW tasks to INBOX (requirements v0.33). Remove in the next release. */
+  moveNowToInbox(): void;
   restart(): void;
   exit(): void;
   /** Omitted in local mode. */
@@ -50,6 +52,9 @@ export function createTray(actions: TrayActions, testMode: boolean): TrayHandle 
         ...(skew === 0 ? [] : [{ label: `⚠ ${text.clockSkew(skew)}`, enabled: false }, { type: "separator" as const }]),
         { label: text.pickTask, click: actions.openPicker },
         { label: common.manageTasks, click: actions.openManagement },
+        { type: "separator" },
+        { label: text.moveNowToInbox, click: actions.moveNowToInbox },
+        { type: "separator" },
         {
           label: text.leaveDefaults,
           submenu: [

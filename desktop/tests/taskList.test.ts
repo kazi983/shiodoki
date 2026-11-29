@@ -35,6 +35,7 @@ describe("task list entries", () => {
       "heading:SOMEDAY",
       "s1",
       "heading:BREAK",
+      "heading:INBOX",
     ]);
   });
 
