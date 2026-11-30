@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import dev.kaorukajihara.shiodoki.data.DesktopStateRepository
 import dev.kaorukajihara.shiodoki.data.DesktopStateSnapshot
@@ -73,11 +74,40 @@ class FocusContentTest {
   @Test
   fun `a chip chooses the category of the next quick add only`() {
     rule.setContent { FocusContent(vm) }
-    rule.onNodeWithText("New task").performTextInput("Report")
+    rule.onNodeWithText("Search or create").performTextInput("Report")
     rule.onNode(hasText("NOW") and isSelectable()).performClick()
-    rule.onNodeWithContentDescription("Add task").performClick()
+    rule.onNodeWithContentDescription("Create task").performClick()
 
     assertEquals(listOf(TaskInput("Report", Priority.NOW, "")), repo.added)
     assertEquals(Priority.INBOX, vm.newTaskPriority)
+  }
+
+  @Test
+  fun `typing filters the list, opens folded matches and offers to create`() {
+    rule.setContent { FocusContent(vm) }
+    rule.onNodeWithText("Search or create").performTextInput("I")
+    rule.onNodeWithText("i1").assertIsDisplayed()
+    rule.onNodeWithText("n1").assertDoesNotExist()
+    // The folds are in the list while searching, so their bars are gone.
+    rule.onNode(clickLabel("Open to sort")).assertDoesNotExist()
+
+    rule.onNodeWithText("Create “I” in INBOX").performClick()
+    assertEquals(listOf(TaskInput("I", Priority.INBOX, "")), repo.added)
+  }
+
+  @Test
+  fun `an exact open name hides the create row, and a completed match asks before reopening`() {
+    repo.snapshot.value = repo.snapshot.value?.let { snap ->
+      snap.copy(tasks = snap.tasks + task("d1", name = "Report", completed = true, completedAt = "2026-11-28T00:00:00Z"))
+    }
+    rule.setContent { FocusContent(vm) }
+    rule.onNodeWithText("Search or create").performTextInput("N1")
+    rule.onNodeWithText("Create “N1” in INBOX").assertDoesNotExist()
+
+    rule.onNodeWithText("N1").performTextClearance()
+    rule.onNodeWithText("Search or create").performTextInput("rep")
+    rule.onNodeWithText("Completed (1)").assertIsDisplayed()
+    rule.onNodeWithText("Report").performClick()
+    rule.onNodeWithText("“Report” is completed. Reopen it in INBOX and start?").assertIsDisplayed()
   }
 }
