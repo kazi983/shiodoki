@@ -223,6 +223,20 @@ class GroupedTaskListTest {
     assertEquals(listMiddle(), middleOf("t07"), 2f)
   }
 
+  /** The focus screen reveals the heading of a fold just opened (design §5.7). */
+  @Test
+  fun `a heading key is scrolled to the middle like a task`() {
+    val tasks = manyTasks()
+    val groups = listOf(PriorityGroup(Priority.NOW, tasks.take(20)), PriorityGroup(Priority.SOONER, tasks.drop(20)))
+    var revealKey by mutableStateOf<String?>(null)
+    rule.setContent { TestList(groups, revealKey) }
+    revealKey = "heading:SOONER"
+    rule.mainClock.advanceTimeBy(3000)
+    rule.onNodeWithText("t01").assertDoesNotExist()
+    // The centered item includes the 16dp gap above the heading, so its text sits half of that below the middle.
+    assertEquals(listMiddle() + 8f, middleOf(Priority.SOONER.shortName), 2f)
+  }
+
   @Test
   fun `a task near the top stays where it is`() {
     var revealTaskId by mutableStateOf<String?>(null)

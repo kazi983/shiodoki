@@ -96,6 +96,12 @@ class FocusViewModelTest {
     vm.onNewTaskNameChange("資料作成")
     vm.quickAdd()
     assertEquals(setOf(Priority.INBOX), vm.openFolds)
+
+    vm.onNewTaskPriorityChange(Priority.ROUTINE)
+    vm.onNewTaskNameChange("ストレッチ")
+    vm.quickAdd()
+    assertEquals(setOf(Priority.INBOX, Priority.ROUTINE), vm.openFolds)
+    assertEquals("new-3", vm.revealKey)
   }
 
   @Test
@@ -146,6 +152,12 @@ class FoldGroupsTest {
     val folded = foldGroups(listOf(now, routine, inbox), open = setOf(Priority.ROUTINE))
     assertEquals(listOf(now, routine), folded.groups)
     assertEquals(listOf(true), folded.bars.filter { it.priority == Priority.ROUTINE }.map { it.open })
+  }
+
+  @Test
+  fun `with both folds open the list keeps the category order`() {
+    val folded = foldGroups(listOf(now, routine, inbox), open = setOf(Priority.INBOX, Priority.ROUTINE))
+    assertEquals(listOf(now, routine, inbox), folded.groups)
   }
 
   @Test
