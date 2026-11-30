@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,15 +81,16 @@ import dev.kaorukajihara.shiodoki.ui.components.SwipeToComplete
 import dev.kaorukajihara.shiodoki.ui.components.showWithUndo
 import dev.kaorukajihara.shiodoki.ui.components.strokeIcon
 import dev.kaorukajihara.shiodoki.ui.home.GroupedTaskList
-import dev.kaorukajihara.shiodoki.ui.home.PriorityGroup
 import dev.kaorukajihara.shiodoki.ui.home.rememberMoveWithUndo
 import dev.kaorukajihara.shiodoki.ui.message
+import dev.kaorukajihara.shiodoki.ui.rememberDateFormatter
 import dev.kaorukajihara.shiodoki.ui.shortName
 import dev.kaorukajihara.shiodoki.ui.theme.MonoFamily
 import dev.kaorukajihara.shiodoki.ui.theme.ShiodokiColors
 import dev.kaorukajihara.shiodoki.ui.theme.color
 import dev.kaorukajihara.shiodoki.ui.theme.selectedFill
 import dev.kaorukajihara.shiodoki.ui.theme.selectedText
+import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 /** Design §5.7 and the "フォーカス画面" artboard. */
@@ -126,17 +129,18 @@ fun FocusContent(viewModel: FocusViewModel) {
         Text(stringResource(R.string.focus_subtitle), fontSize = 13.sp, color = ShiodokiColors.TextMuted)
       }
 
-      QuickAdd(viewModel)
+      val list = state.groups?.let { toFocusList(it, state.completed, viewModel.newTaskName, viewModel.openFolds) }
+      QuickAdd(viewModel, createName = list?.createName)
+      // Pinned above the list, so many matches never push it out of view (requirements §7.1).
+      list?.createName?.let { CreateRow(it, viewModel.newTaskPriority, onClick = viewModel::quickAdd) }
 
-      val folded = state.groups?.let { foldGroups(it, viewModel.openFolds) }
       Box(Modifier.weight(1f)) {
         TaskList(
-          groups = folded?.groups,
-          // With every task folded, the list is empty but the bars below still have tasks.
-          showEmpty = folded?.bars.isNullOrEmpty(),
+          list = list,
           highlightedId = viewModel.addedTaskId,
           revealKey = viewModel.revealKey,
           onSelect = { viewModel.select(it.id, it.name) },
+          onSelectCompleted = viewModel::selectCompleted,
           onComplete = { taskId ->
             viewModel.complete(taskId)
             scope.launch {
@@ -148,14 +152,26 @@ fun FocusContent(viewModel: FocusViewModel) {
         )
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
       }
-      folded?.bars?.takeIf { it.isNotEmpty() }?.let { FoldBars(it, onToggle = viewModel::toggleFold) }
+      list?.bars?.takeIf { it.isNotEmpty() }?.let { FoldBars(it, onToggle = viewModel::toggleFold) }
     }
 
-    ShortcutDock(state.pcTask, state.previous, onSelect = viewModel::select)
+    // Hidden while typing: the matches need the room, with the keyboard up.
+    if (viewModel.newTaskName.isEmpty()) ShortcutDock(state.pcTask, state.previous, onSelect = viewModel::select)
   }
 
   viewModel.pendingStart?.let {
     StartConfirmDialog(it, onConfirm = viewModel::confirmStart, onDismiss = viewModel::cancelStart)
+  }
+  viewModel.pendingReopen?.let {
+    ReopenStartDialog(it, viewModel.newTaskPriority, onConfirm = viewModel::confirmReopen, onDismiss = viewModel::cancelReopen)
+  }
+  viewModel.sameNamePrompt?.let {
+    SameNameDialog(
+      it,
+      onReopen = viewModel::reopenSameName,
+      onCreateNew = viewModel::createNew,
+      onDismiss = viewModel::cancelSameName,
+    )
   }
 }
 
@@ -242,6 +258,40 @@ private fun StartConfirmDialog(pending: PendingStart, onConfirm: () -> Unit, onD
   )
 }
 
+/** A tap on a completed match: reopen it into the chip category and start (requirements §7.1, v0.38). */
+@Composable
+private fun ReopenStartDialog(task: Task, priority: Priority, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.focus_reopen_start_confirm, task.name, priority.shortName)) },
+    confirmButton = {
+      TextButton(onClick = onConfirm) { Text(stringResource(R.string.focus_reopen_and_start)) }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+    },
+  )
+}
+
+/** Creating a name a completed task has: reopen it, or create a second task anyway (requirements §7.1, v0.38). */
+@Composable
+private fun SameNameDialog(task: Task, onReopen: () -> Unit, onCreateNew: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.focus_same_name_title)) },
+    text = { Text(stringResource(R.string.focus_same_name_message, task.name)) },
+    confirmButton = {
+      TextButton(onClick = onReopen) { Text(stringResource(R.string.focus_reopen_and_start)) }
+    },
+    dismissButton = {
+      Row {
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        TextButton(onClick = onCreateNew) { Text(stringResource(R.string.focus_create_new)) }
+      }
+    },
+  )
+}
+
 /** A tap asks to start that task. [primary] is filled with the accent, otherwise outlined. */
 @Composable
 private fun ShortcutButton(
@@ -301,27 +351,33 @@ private fun ShortcutButton(
 /** Material's compact window height class (< 480dp), typically a phone in landscape. */
 private const val COMPACT_HEIGHT_DP = 480
 
-/** Adds a task with priority NOW without starting it (design §5.7, Q-A3). */
+/**
+ * Search or create (design §5.7, requirements §7.1 v0.36): typing filters the list, creating adds a task without
+ * starting it (Q-A3).
+ */
 @Composable
-private fun QuickAdd(viewModel: FocusViewModel) {
+private fun QuickAdd(viewModel: FocusViewModel, createName: String?) {
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    QuickAddField(viewModel)
+    QuickAddField(viewModel, createName)
     CategoryChips(viewModel.newTaskPriority, onSelect = viewModel::onNewTaskPriorityChange)
   }
 }
 
 @Composable
-private fun QuickAddField(viewModel: FocusViewModel) {
+private fun QuickAddField(viewModel: FocusViewModel, createName: String?) {
+  val keyboard = LocalSoftwareKeyboardController.current
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
     OutlinedTextField(
       value = viewModel.newTaskName,
       onValueChange = viewModel::onNewTaskNameChange,
-      placeholder = { Text(stringResource(R.string.focus_new_task_placeholder), color = ShiodokiColors.TextMuted) },
+      placeholder = { Text(stringResource(R.string.focus_search_placeholder), color = ShiodokiColors.TextMuted) },
       singleLine = true,
       isError = viewModel.error != null,
       supportingText = viewModel.error?.let { { Text(it.message()) } },
       keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-      keyboardActions = KeyboardActions(onDone = { viewModel.quickAdd() }),
+      // Creates only when the create row is shown: no duplicate of an open task by accident, and never a start from
+      // the keyboard. Otherwise it only hides the keyboard so the matches can be seen. The + button always creates.
+      keyboardActions = KeyboardActions(onDone = { if (createName != null) viewModel.quickAdd() else keyboard?.hide() }),
       textStyle = TextStyle(fontSize = 15.sp),
       shape = RoundedCornerShape(12.dp),
       colors = OutlinedTextFieldDefaults.colors(
@@ -345,7 +401,7 @@ private fun QuickAddField(viewModel: FocusViewModel) {
       ),
       modifier = Modifier.padding(top = 4.dp).size(52.dp),
     ) {
-      Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_task))
+      Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.focus_create_task))
     }
   }
 }
@@ -449,28 +505,69 @@ private fun FoldBars(bars: List<FoldBar>, onToggle: (Priority) -> Unit) = Column
   }
 }
 
-/** Swipe completes, a long press drags the row to another place or priority (design §5.7). */
+/** "＋「牛乳」を INBOX に作成": creates the typed name in the chip category (requirements §7.1, v0.36). */
+@Composable
+private fun CreateRow(name: String, priority: Priority, onClick: () -> Unit) {
+  val shape = RoundedCornerShape(12.dp)
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp)
+      .clip(shape)
+      .border(1.dp, ShiodokiColors.Accent, shape)
+      .clickable(role = Role.Button, onClick = onClick)
+      .padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Icon(Icons.Filled.Add, contentDescription = null, tint = ShiodokiColors.Accent, modifier = Modifier.size(18.dp))
+    Box(Modifier.size(8.dp).background(priority.color, RoundedCornerShape(2.dp)))
+    Text(
+      stringResource(R.string.focus_create_row, name, priority.shortName),
+      fontSize = 14.sp,
+      color = ShiodokiColors.TextStrong,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+  }
+}
+
+/**
+ * Swipe completes, a long press drags the row to another place or priority (design §5.7). While searching: matches
+ * only, no drag, and the completed matches below them.
+ */
 @Composable
 private fun TaskList(
-  groups: List<PriorityGroup>?,
-  showEmpty: Boolean,
+  list: FocusList?,
   highlightedId: String?,
   revealKey: String?,
   onSelect: (Task) -> Unit,
+  onSelectCompleted: (Task) -> Unit,
   onComplete: (taskId: String) -> Unit,
   onMove: (TaskDrop) -> Boolean,
   modifier: Modifier,
 ) {
   when {
-    groups == null -> Box(modifier.fillMaxWidth(), Alignment.Center) {
+    list == null -> Box(modifier.fillMaxWidth(), Alignment.Center) {
       CircularProgressIndicator(color = ShiodokiColors.Accent)
     }
-    groups.isEmpty() && showEmpty -> Box(modifier.fillMaxWidth(), Alignment.Center) {
+    // Not with every task folded (the bars still have tasks), nor while searching (the create row stands in).
+    list.groups.isEmpty() && list.bars.isEmpty() && !list.searching -> Box(modifier.fillMaxWidth(), Alignment.Center) {
       Text(stringResource(R.string.no_open_tasks), color = ShiodokiColors.TextMuted)
     }
     else -> GroupedTaskList(
-      groups = groups,
+      groups = list.groups,
       onMove = onMove,
+      dragEnabled = !list.searching,
+      footer = {
+        if (list.completedTotal > 0) {
+          item(key = "completed-heading") { CompletedHeading(list.completedTotal, list.completed.size) }
+          items(list.completed, key = { "completed:${it.id}" }) { task ->
+            CompletedRow(task, onClick = { onSelectCompleted(task) })
+          }
+        }
+      },
       modifier = modifier.fillMaxWidth(),
       contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
       spacing = 10.dp,
@@ -484,6 +581,58 @@ private fun TaskList(
         TaskRow(task, highlighted = task.id == highlightedId, onClick = { onSelect(task) })
       }
     }
+  }
+}
+
+/** "完了済み (7)", and "新しい 5 件を表示" when more matched than are shown. */
+@Composable
+private fun CompletedHeading(total: Int, shown: Int) {
+  Row(
+    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      stringResource(R.string.focus_completed_heading, total),
+      fontSize = 11.sp,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.08.em,
+      color = ShiodokiColors.TextMuted,
+    )
+    if (total > shown) {
+      Text(stringResource(R.string.focus_completed_more, shown), fontSize = 11.sp, color = ShiodokiColors.TextMuted)
+    }
+  }
+}
+
+/**
+ * A completed match: flat and dimmed with its completion date, no swipe or drag. A tap asks to reopen and start it.
+ * The text is muted, not made transparent, so it keeps its contrast.
+ */
+@Composable
+private fun CompletedRow(task: Task, onClick: () -> Unit) {
+  val shape = RoundedCornerShape(16.dp)
+  val date = task.completedAt?.atZone(ZoneId.systemDefault())?.format(rememberDateFormatter())
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 56.dp)
+      .clip(shape)
+      .border(1.dp, ShiodokiColors.Outline, shape)
+      .clickable(role = Role.Button, onClick = onClick)
+      .padding(horizontal = 16.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Text(
+      task.name,
+      fontSize = 15.sp,
+      color = ShiodokiColors.TextMuted,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    date?.let { Text(stringResource(R.string.focus_completed_on, it), fontSize = 12.sp, color = ShiodokiColors.TextMuted) }
   }
 }
 

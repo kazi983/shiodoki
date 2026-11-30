@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -126,6 +127,116 @@ class FocusViewModelTest {
     vm.toggleFold(Priority.ROUTINE)
     assertTrue(vm.openFolds.isEmpty())
     assertNull(vm.revealKey)
+  }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class FocusReopenTest {
+  private val done = task("d1", name = "Report", priority = Priority.SOMEDAY, completed = true, completedAt = "2026-11-28T00:00:00Z")
+  private val repo = FakeTaskRepository(listOf(task("t1"), done))
+  private val desktop = object : DesktopStateRepository {
+    override val snapshot = MutableStateFlow<DesktopStateSnapshot?>(null)
+  }
+  private val started = mutableListOf<Pair<String, String>>()
+  private val vm by lazy { FocusViewModel(repo, desktop, flowOf(null)) { id, name -> started += id to name } }
+
+  @Before
+  fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+  @After
+  fun tearDown() = Dispatchers.resetMain()
+
+  @Test
+  fun `creating a completed name asks first and adds nothing`() {
+    vm.onNewTaskNameChange(" report ")
+    vm.quickAdd()
+    assertEquals(done, vm.sameNamePrompt)
+    assertTrue(repo.added.isEmpty())
+
+    vm.cancelSameName()
+    assertNull(vm.sameNamePrompt)
+    assertEquals(" report ", vm.newTaskName)
+  }
+
+  @Test
+  fun `create new adds a second task anyway`() {
+    vm.onNewTaskNameChange("Report")
+    vm.quickAdd()
+    vm.createNew()
+    assertEquals(listOf(TaskInput("Report", Priority.INBOX, "")), repo.added)
+    assertNull(vm.sameNamePrompt)
+  }
+
+  @Test
+  fun `reopen and start writes one patch into the chip category and starts`() {
+    vm.onNewTaskPriorityChange(Priority.NOW)
+    vm.onNewTaskNameChange("Report")
+    vm.quickAdd()
+    vm.reopenSameName()
+
+    val (id, patch) = repo.updates.single()
+    assertEquals("d1", id)
+    assertEquals(false, patch.completed)
+    assertEquals(Priority.NOW, patch.priority)
+    // At the end of NOW, after t1.
+    assertTrue(patch.sortOrder!! > task("t1").order)
+    assertEquals(listOf("d1" to "Report"), started)
+  }
+
+  @Test
+  fun `a tapped completed match starts only after the confirmation`() {
+    vm.selectCompleted(done)
+    assertTrue(started.isEmpty())
+    vm.cancelReopen()
+    vm.confirmReopen()
+    assertTrue(started.isEmpty())
+
+    vm.selectCompleted(done)
+    vm.confirmReopen()
+    assertEquals(Priority.INBOX, repo.updates.single().second.priority)
+    assertEquals(listOf("d1" to "Report"), started)
+  }
+}
+
+class FocusListTest {
+  private val now = PriorityGroup(Priority.NOW, listOf(task("n1", name = "Write report")))
+  private val inbox = PriorityGroup(Priority.INBOX, listOf(task("i1", name = "Report idea", priority = Priority.INBOX)))
+  private val groups = listOf(now, inbox)
+  private val completed = listOf(task("d1", name = "Old report", completed = true, completedAt = "2026-11-28T00:00:00Z"))
+
+  @Test
+  fun `an empty input shows the folds and no search parts`() {
+    val list = toFocusList(groups, completed, "  ", open = emptySet())
+    assertFalse(list.searching)
+    assertEquals(listOf(now), list.groups)
+    assertEquals(listOf(FoldBar(Priority.INBOX, 1, open = false)), list.bars)
+    assertNull(list.createName)
+    assertTrue(list.completed.isEmpty())
+  }
+
+  @Test
+  fun `searching lists folded matches at their place, hides the bars and offers the trimmed name`() {
+    val list = toFocusList(groups, completed, " REPORT ", open = emptySet())
+    assertTrue(list.searching)
+    assertEquals(listOf("n1", "i1"), list.groups.flatMap { g -> g.tasks.map { it.id } })
+    assertTrue(list.bars.isEmpty())
+    assertEquals("REPORT", list.createName)
+    assertEquals(listOf("d1"), list.completed.map { it.id })
+    assertEquals(1, list.completedTotal)
+  }
+
+  @Test
+  fun `an exact open name offers no create row, a completed one still does`() {
+    assertNull(toFocusList(groups, completed, "write report", open = emptySet()).createName)
+    assertEquals("old report", toFocusList(groups, completed, "old report", open = emptySet()).createName)
+  }
+
+  @Test
+  fun `no match leaves only the create row`() {
+    val list = toFocusList(groups, completed, "milk", open = emptySet())
+    assertTrue(list.groups.isEmpty())
+    assertEquals("milk", list.createName)
+    assertEquals(0, list.completedTotal)
   }
 }
 

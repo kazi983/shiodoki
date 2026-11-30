@@ -60,7 +60,18 @@
   <string name="focus_subtitle">The chosen task is recorded until the screen turns off</string>
   <string name="focus_same_as_pc">Same as PC</string>
   <string name="focus_last_on_phone">Last on phone</string>
-  <string name="focus_new_task_placeholder">New task</string>
+  <!-- The focus screen input searches the list and creates a task (requirements §7.1, v0.36 / v0.38). -->
+  <string name="focus_search_placeholder">Search or create</string>
+  <string name="focus_create_task">Create task</string>
+  <string name="focus_create_row">Create “%1$s” in %2$s</string>
+  <string name="focus_completed_heading">Completed (%1$d)</string>
+  <string name="focus_completed_more">Showing the latest %1$d</string>
+  <string name="focus_completed_on">Done %1$s</string>
+  <string name="focus_reopen_start_confirm">“%1$s” is completed. Reopen it in %2$s and start?</string>
+  <string name="focus_reopen_and_start">Reopen and start</string>
+  <string name="focus_same_name_title">Completed task with this name</string>
+  <string name="focus_same_name_message">“%1$s” is already completed. Reopen it or create a new task?</string>
+  <string name="focus_create_new">Create new</string>
   <string name="focus_new_task_category">Category of the new task</string>
   <!-- The INBOX and ROUTINE bars below the focus screen list. INBOX opens to be sorted, ROUTINE just opens. -->
   <string name="fold_open_to_sort">Open to sort</string>

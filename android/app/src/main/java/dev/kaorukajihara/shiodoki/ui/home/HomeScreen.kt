@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -211,6 +212,10 @@ internal fun GroupedTaskList(
   headingGap: Dp = 16.dp,
   rowShape: Shape = RoundedCornerShape(12.dp),
   revealKey: String? = null,
+  /** False while the focus screen searches (requirements §7.1: no drag on a filtered list). */
+  dragEnabled: Boolean = true,
+  /** Items after the groups, outside the drag (the focus screen's completed matches). */
+  footer: LazyListScope.() -> Unit = {},
   row: @Composable (task: Task) -> Unit,
 ) {
   val listState = rememberLazyListState()
@@ -225,7 +230,7 @@ internal fun GroupedTaskList(
   }
   LazyColumn(
     state = listState,
-    modifier = modifier.taskDrag(drag),
+    modifier = if (dragEnabled) modifier.taskDrag(drag) else modifier,
     contentPadding = contentPadding,
     verticalArrangement = Arrangement.spacedBy(spacing),
   ) {
@@ -242,6 +247,7 @@ internal fun GroupedTaskList(
         is TaskListEntry.Row -> DraggableTaskRow(drag, entry.key, rowShape) { row(entry.task) }
       }
     }
+    footer()
   }
 }
 
