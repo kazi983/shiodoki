@@ -113,7 +113,7 @@
 | 変更点を見る               | See what's new             | GitHub の Release ページをブラウザで開く                            |      |
 | キャンセル                 | Cancel                     |                                                                     |      |
 | 追加 / タスクを追加        | Add / Add task             |                                                                     |      |
-| 作成 / タスクを作成        | Create / Create task       | タスク選択画面の入力欄（検索または作成）。管理画面は「追加」        |      |
+| 作成 / タスクを作成        | Create / Create task       | タスク選択画面と Android の検索または作成。管理画面は「追加」       |      |
 | 新しいタスク               | New task                   |                                                                     |      |
 | 変更を保存                 | Save changes               |                                                                     |      |
 | 削除                       | Delete                     |                                                                     |      |

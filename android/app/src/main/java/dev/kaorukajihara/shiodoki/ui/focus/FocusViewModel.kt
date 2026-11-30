@@ -19,7 +19,14 @@ import dev.kaorukajihara.shiodoki.model.TaskInput
 import dev.kaorukajihara.shiodoki.model.TaskInputError
 import dev.kaorukajihara.shiodoki.model.TaskInputException
 import dev.kaorukajihara.shiodoki.model.TaskPatch
+import dev.kaorukajihara.shiodoki.model.COMPLETED_MATCH_LIMIT
+import dev.kaorukajihara.shiodoki.model.completedMatches
+import dev.kaorukajihara.shiodoki.model.matchingName
 import dev.kaorukajihara.shiodoki.model.normalizeTaskInput
+import dev.kaorukajihara.shiodoki.model.offersCreate
+import dev.kaorukajihara.shiodoki.model.sameName
+import dev.kaorukajihara.shiodoki.model.searchKey
+import dev.kaorukajihara.shiodoki.model.withEndSortOrder
 import dev.kaorukajihara.shiodoki.ui.components.TaskListEntry
 import dev.kaorukajihara.shiodoki.ui.home.PcStatus
 import dev.kaorukajihara.shiodoki.ui.home.PriorityGroup
@@ -41,6 +48,8 @@ data class FocusUiState(
   val pcTask: PcTask?,
   /** The phone's previous choice, only while it is still incomplete. */
   val previous: Task?,
+  /** Completed, not deleted tasks, newest completion first: searched for completed matches (v0.38). */
+  val completed: List<Task> = emptyList(),
 )
 
 /**
@@ -58,6 +67,7 @@ fun toFocusUiState(snapshot: TasksSnapshot?, desktop: DesktopState?, lastSelecte
     groups = toHomeUiState(snapshot).groups,
     pcTask = toPcTask(desktop, now),
     previous = snapshot?.tasks?.find { it.id == lastSelectedTaskId && !it.completed && !it.deleted },
+    completed = snapshot?.tasks.orEmpty().filter { it.completed && !it.deleted }.sortedByDescending { it.completedAt },
   )
 
 /**
@@ -81,6 +91,42 @@ fun foldGroups(groups: List<PriorityGroup>, open: Set<Priority>): FoldedGroups =
     groups.find { it.priority == p }?.let { FoldBar(p, it.tasks.size, open = p in open) }
   },
 )
+
+/** What the focus screen lists below the input. */
+data class FocusList(
+  /** The input is not blank: matches only, no folds and no drag. */
+  val searching: Boolean,
+  val groups: List<PriorityGroup>,
+  val bars: List<FoldBar>,
+  /** The trimmed name the create row offers, or null when it is not shown. */
+  val createName: String?,
+  val completed: List<Task>,
+  /** Every completed match; [completed] shows at most [COMPLETED_MATCH_LIMIT]. */
+  val completedTotal: Int,
+)
+
+/**
+ * The list for the input [query] (requirements §7.1, v0.36 / v0.38). An empty query shows the folds ([foldGroups]).
+ * Otherwise only the matching tasks under their headings, the folded categories included at their usual place (their
+ * bars are hidden, and [open] is left as it was for when the input is cleared), the create row unless an open task has
+ * exactly that name, and the completed matches.
+ */
+fun toFocusList(groups: List<PriorityGroup>, completed: List<Task>, query: String, open: Set<Priority>): FocusList {
+  if (searchKey(query).isEmpty()) {
+    val folded = foldGroups(groups, open)
+    return FocusList(false, folded.groups, folded.bars, createName = null, completed = emptyList(), completedTotal = 0)
+  }
+  val matches = groups.mapNotNull { g -> matchingName(g.tasks, query).takeIf { it.isNotEmpty() }?.let { g.copy(tasks = it) } }
+  val completedMatches = completedMatches(completed, query)
+  return FocusList(
+    searching = true,
+    groups = matches,
+    bars = emptyList(),
+    createName = query.trim().takeIf { offersCreate(groups.flatMap { it.tasks }, query) },
+    completed = completedMatches.rows,
+    completedTotal = completedMatches.total,
+  )
+}
 
 /** A task chosen on the focus screen, waiting for "OK" on the start confirmation (Q-A10). */
 data class PendingStart(val taskId: String, val taskName: String)
@@ -143,7 +189,29 @@ class FocusViewModel(
     newTaskPriority = priority
   }
 
+  /** A completed task named like the input, waiting for "Reopen and start / Create new / Cancel" (v0.38). */
+  var sameNamePrompt by mutableStateOf<Task?>(null)
+    private set
+
+  /** A completed match that was tapped, waiting for "Reopen and start" (v0.38). */
+  var pendingReopen by mutableStateOf<Task?>(null)
+    private set
+
+  /**
+   * The create row, the keyboard action or the + button. When a completed task has exactly that name, asks first, so
+   * the time of one task is not split over two (the newest completed one is offered).
+   */
   fun quickAdd() {
+    val completed = repository.snapshot.value?.tasks.orEmpty()
+      .filter { it.completed && !it.deleted }
+      .sortedByDescending { it.completedAt }
+    sameNamePrompt = sameName(completed, newTaskName)
+    if (sameNamePrompt == null) createNew()
+  }
+
+  /** "Create new" on the same-name question, or a create without a completed namesake. */
+  fun createNew() {
+    sameNamePrompt = null
     val input = try {
       normalizeTaskInput(TaskInput(name = newTaskName, priority = newTaskPriority, memo = ""))
     } catch (e: TaskInputException) {
@@ -157,6 +225,43 @@ class FocusViewModel(
     revealKey = id
     newTaskName = ""
     newTaskPriority = Priority.DEFAULT
+  }
+
+  /** "Reopen and start" on the same-name question: no second confirmation. */
+  fun reopenSameName() {
+    val task = sameNamePrompt ?: return
+    sameNamePrompt = null
+    reopenAndStart(task)
+  }
+
+  /** "Cancel" on the same-name question: the input stays as typed. */
+  fun cancelSameName() {
+    sameNamePrompt = null
+  }
+
+  fun selectCompleted(task: Task) {
+    pendingReopen = task
+  }
+
+  fun confirmReopen() {
+    val task = pendingReopen ?: return
+    pendingReopen = null
+    reopenAndStart(task)
+  }
+
+  fun cancelReopen() {
+    pendingReopen = null
+  }
+
+  /**
+   * Reopens [task] at the end of the chosen chip category in one write (like the desktop `TaskService.reopen`, so it
+   * cannot stop halfway), then starts it. The screen closes when the session starts.
+   */
+  private fun reopenAndStart(task: Task) {
+    val tasks = repository.snapshot.value?.tasks.orEmpty()
+    val patch = TaskPatch(completed = false, priority = newTaskPriority).withEndSortOrder(task.id, tasks, Instant.now())
+    repository.update(task.id, patch)
+    startTask(task.id, task.name)
   }
 
   /** A tap on a fold bar. Opening scrolls to the fold's heading, since its group joins the list at its usual place. */
