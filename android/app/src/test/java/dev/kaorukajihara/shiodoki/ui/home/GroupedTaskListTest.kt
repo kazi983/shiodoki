@@ -59,7 +59,7 @@ class GroupedTaskListTest {
         onMove = { drops += it; true },
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(0.dp),
-        revealTaskId = revealTaskId,
+        revealKey = revealTaskId,
       ) { task ->
         SwipeToComplete(onComplete = { completed += task.id }, modifier = Modifier) {
           TaskRow(task, detail = "", onClick = { clicks += task.id })
@@ -135,7 +135,7 @@ class GroupedTaskListTest {
     rule.onNodeWithText("t40").assertIsDisplayed()
     release("t01")
     // Below the last row there are only the empty headings, so it lands under the last one.
-    assertEquals(TaskDrop("t01", Priority.BREAK, listOf("t01")), drops.single())
+    assertEquals(TaskDrop("t01", Priority.INBOX, listOf("t01")), drops.single())
   }
 
   @Test
@@ -221,6 +221,20 @@ class GroupedTaskListTest {
     revealTaskId = "t07"
     rule.mainClock.advanceTimeBy(3000)
     assertEquals(listMiddle(), middleOf("t07"), 2f)
+  }
+
+  /** The focus screen reveals the heading of a fold just opened (design §5.7). */
+  @Test
+  fun `a heading key is scrolled to the middle like a task`() {
+    val tasks = manyTasks()
+    val groups = listOf(PriorityGroup(Priority.NOW, tasks.take(20)), PriorityGroup(Priority.SOONER, tasks.drop(20)))
+    var revealKey by mutableStateOf<String?>(null)
+    rule.setContent { TestList(groups, revealKey) }
+    revealKey = "heading:SOONER"
+    rule.mainClock.advanceTimeBy(3000)
+    rule.onNodeWithText("t01").assertDoesNotExist()
+    // The centered item includes the 16dp gap above the heading, so its text sits half of that below the middle.
+    assertEquals(listMiddle() + 8f, middleOf(Priority.SOONER.shortName), 2f)
   }
 
   @Test

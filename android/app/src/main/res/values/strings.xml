@@ -49,6 +49,7 @@
   <string name="priority_anytime">Anytime</string>
   <string name="priority_someday">Someday</string>
   <string name="priority_break">Break</string>
+  <string name="priority_inbox">Inbox</string>
 
   <!-- Sync status -->
   <string name="sync_synced">Synced</string>
@@ -59,7 +60,12 @@
   <string name="focus_subtitle">The chosen task is recorded until the screen turns off</string>
   <string name="focus_same_as_pc">Same as PC</string>
   <string name="focus_last_on_phone">Last on phone</string>
-  <string name="focus_new_task_placeholder">New task (Now)</string>
+  <string name="focus_new_task_placeholder">New task</string>
+  <string name="focus_new_task_category">Category of the new task</string>
+  <!-- The INBOX and ROUTINE bars below the focus screen list. INBOX opens to be sorted, ROUTINE just opens. -->
+  <string name="fold_open_to_sort">Open to sort</string>
+  <string name="fold_open">Open</string>
+  <string name="fold_close">Close</string>
   <string name="focus_banner">Focus · Pick a task to start recording</string>
   <string name="focus_resume">Resume</string>
   <string name="focus_start_confirm">Starting “%1$s”</string>

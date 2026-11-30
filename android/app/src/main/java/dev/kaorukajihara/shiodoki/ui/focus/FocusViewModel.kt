@@ -20,6 +20,7 @@ import dev.kaorukajihara.shiodoki.model.TaskInputError
 import dev.kaorukajihara.shiodoki.model.TaskInputException
 import dev.kaorukajihara.shiodoki.model.TaskPatch
 import dev.kaorukajihara.shiodoki.model.normalizeTaskInput
+import dev.kaorukajihara.shiodoki.ui.components.TaskListEntry
 import dev.kaorukajihara.shiodoki.ui.home.PcStatus
 import dev.kaorukajihara.shiodoki.ui.home.PriorityGroup
 import dev.kaorukajihara.shiodoki.ui.home.toHomeUiState
@@ -59,6 +60,28 @@ fun toFocusUiState(snapshot: TasksSnapshot?, desktop: DesktopState?, lastSelecte
     previous = snapshot?.tasks?.find { it.id == lastSelectedTaskId && !it.completed && !it.deleted },
   )
 
+/**
+ * Categories folded into bars pinned below the focus screen list, top to bottom (requirements §7.1, v0.37): INBOX
+ * waits to be sorted and ROUTINE is rarely what comes next, so neither should push the other tasks out of view.
+ */
+val FOLDED: List<Priority> = listOf(Priority.INBOX, Priority.ROUTINE)
+
+/** The bar of a folded category: its task count, and whether its group is in the list. */
+data class FoldBar(val priority: Priority, val count: Int, val open: Boolean)
+
+data class FoldedGroups(val groups: List<PriorityGroup>, val bars: List<FoldBar>)
+
+/**
+ * The list shows the groups outside [FOLDED] and the folded ones that are [open], at their usual place: one list,
+ * so a drag still moves a row into any category. A bar for each folded category that has tasks.
+ */
+fun foldGroups(groups: List<PriorityGroup>, open: Set<Priority>): FoldedGroups = FoldedGroups(
+  groups = groups.filter { it.priority !in FOLDED || it.priority in open },
+  bars = FOLDED.mapNotNull { p ->
+    groups.find { it.priority == p }?.let { FoldBar(p, it.tasks.size, open = p in open) }
+  },
+)
+
 /** A task chosen on the focus screen, waiting for "OK" on the start confirmation (Q-A10). */
 data class PendingStart(val taskId: String, val taskName: String)
 
@@ -93,20 +116,60 @@ class FocusViewModel(
   var addedTaskId by mutableStateOf<String?>(null)
     private set
 
+  /**
+   * The category chip under the input. Back to INBOX after each add: a choice that stays would bring back the build-up
+   * of tasks in one category that INBOX was made to stop (requirements §5.5).
+   */
+  var newTaskPriority by mutableStateOf(Priority.DEFAULT)
+    private set
+
+  /**
+   * The open [FOLDED] categories. A new screen starts with them closed: the activity, and this view model with it,
+   * is created again for each prompt.
+   */
+  var openFolds by mutableStateOf(emptySet<Priority>())
+    private set
+
+  /** The list entry to scroll to the middle: a task just added, or the heading of a fold just opened. */
+  var revealKey by mutableStateOf<String?>(null)
+    private set
+
   fun onNewTaskNameChange(value: String) {
     newTaskName = value
     error = null
   }
 
+  fun onNewTaskPriorityChange(priority: Priority) {
+    newTaskPriority = priority
+  }
+
   fun quickAdd() {
     val input = try {
-      normalizeTaskInput(TaskInput(name = newTaskName, priority = Priority.NOW, memo = ""))
+      normalizeTaskInput(TaskInput(name = newTaskName, priority = newTaskPriority, memo = ""))
     } catch (e: TaskInputException) {
       error = e.error
       return
     }
-    addedTaskId = repository.add(input)
+    val id = repository.add(input)
+    // A task added into a fold must be seen, like on the desktop picker.
+    if (input.priority in FOLDED) openFolds = openFolds + input.priority
+    addedTaskId = id
+    revealKey = id
     newTaskName = ""
+    newTaskPriority = Priority.DEFAULT
+  }
+
+  /** A tap on a fold bar. Opening scrolls to the fold's heading, since its group joins the list at its usual place. */
+  fun toggleFold(priority: Priority) {
+    val heading = TaskListEntry.Heading(priority).key
+    if (priority in openFolds) {
+      openFolds = openFolds - priority
+      // Cleared, so that opening it again scrolls once more.
+      if (revealKey == heading) revealKey = null
+    } else {
+      openFolds = openFolds + priority
+      revealKey = heading
+    }
   }
 
   /**

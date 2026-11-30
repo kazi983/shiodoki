@@ -197,8 +197,9 @@ internal fun ColumnScope.TaskList(
 /**
  * Tasks under priority headings; a long press on a row drags it (design §5.3). While a row is dragged every heading
  * is shown, so a task can be dropped into a priority without tasks. [rowShape] is the shape of the rows, for the
- * shadow of the dragged one. When [revealTaskId] changes, the list scrolls that task to its center once it is in
- * [groups] (a task just added lands at the end of its priority, often below the fold).
+ * shadow of the dragged one. When [revealKey] changes, the list scrolls that entry (a task id, or a heading's
+ * [TaskListEntry.key]) to its center once it is in [groups] (a task just added lands at the end of its priority, often
+ * below the fold).
  */
 @Composable
 internal fun GroupedTaskList(
@@ -209,15 +210,15 @@ internal fun GroupedTaskList(
   spacing: Dp = 8.dp,
   headingGap: Dp = 16.dp,
   rowShape: Shape = RoundedCornerShape(12.dp),
-  revealTaskId: String? = null,
+  revealKey: String? = null,
   row: @Composable (task: Task) -> Unit,
 ) {
   val listState = rememberLazyListState()
   val drag = rememberTaskDragState(listState, groups, onMove)
   val entries = drag.entries ?: entriesOf(groups, allHeadings = false)
   val currentEntries by rememberUpdatedState(entries)
-  LaunchedEffect(revealTaskId) {
-    val id = revealTaskId ?: return@LaunchedEffect
+  LaunchedEffect(revealKey) {
+    val id = revealKey ?: return@LaunchedEffect
     // The new task shows up with the next snapshot of the repository, not right after the add.
     val index = snapshotFlow { currentEntries.indexOfFirst { it.key == id } }.first { it >= 0 }
     listState.scrollToCenter(index)

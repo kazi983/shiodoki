@@ -25,6 +25,7 @@ val Priority.labelRes: Int
     Priority.ANYTIME -> R.string.priority_anytime
     Priority.SOMEDAY -> R.string.priority_someday
     Priority.BREAK -> R.string.priority_break
+    Priority.INBOX -> R.string.priority_inbox
   }
 
 @get:StringRes
