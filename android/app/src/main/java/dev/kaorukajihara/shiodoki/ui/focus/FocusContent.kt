@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,18 +21,25 @@ import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -52,14 +60,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.kaorukajihara.shiodoki.R
+import dev.kaorukajihara.shiodoki.model.Priority
 import dev.kaorukajihara.shiodoki.model.Task
 import dev.kaorukajihara.shiodoki.model.TaskDrop
 import dev.kaorukajihara.shiodoki.model.formatMinutes
@@ -70,8 +82,12 @@ import dev.kaorukajihara.shiodoki.ui.home.GroupedTaskList
 import dev.kaorukajihara.shiodoki.ui.home.PriorityGroup
 import dev.kaorukajihara.shiodoki.ui.home.rememberMoveWithUndo
 import dev.kaorukajihara.shiodoki.ui.message
+import dev.kaorukajihara.shiodoki.ui.shortName
 import dev.kaorukajihara.shiodoki.ui.theme.MonoFamily
 import dev.kaorukajihara.shiodoki.ui.theme.ShiodokiColors
+import dev.kaorukajihara.shiodoki.ui.theme.color
+import dev.kaorukajihara.shiodoki.ui.theme.selectedFill
+import dev.kaorukajihara.shiodoki.ui.theme.selectedText
 import kotlinx.coroutines.launch
 
 /** Design §5.7 and the "フォーカス画面" artboard. */
@@ -112,10 +128,14 @@ fun FocusContent(viewModel: FocusViewModel) {
 
       QuickAdd(viewModel)
 
+      val folded = state.groups?.let { foldGroups(it, viewModel.openFolds) }
       Box(Modifier.weight(1f)) {
         TaskList(
-          groups = state.groups,
+          groups = folded?.groups,
+          // With every task folded, the list is empty but the bars below still have tasks.
+          showEmpty = folded?.bars.isNullOrEmpty(),
           highlightedId = viewModel.addedTaskId,
+          revealKey = viewModel.revealKey,
           onSelect = { viewModel.select(it.id, it.name) },
           onComplete = { taskId ->
             viewModel.complete(taskId)
@@ -128,6 +148,7 @@ fun FocusContent(viewModel: FocusViewModel) {
         )
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
       }
+      folded?.bars?.takeIf { it.isNotEmpty() }?.let { FoldBars(it, onToggle = viewModel::toggleFold) }
     }
 
     ShortcutDock(state.pcTask, state.previous, onSelect = viewModel::select)
@@ -283,6 +304,14 @@ private const val COMPACT_HEIGHT_DP = 480
 /** Adds a task with priority NOW without starting it (design §5.7, Q-A3). */
 @Composable
 private fun QuickAdd(viewModel: FocusViewModel) {
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    QuickAddField(viewModel)
+    CategoryChips(viewModel.newTaskPriority, onSelect = viewModel::onNewTaskPriorityChange)
+  }
+}
+
+@Composable
+private fun QuickAddField(viewModel: FocusViewModel) {
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
     OutlinedTextField(
       value = viewModel.newTaskName,
@@ -321,11 +350,112 @@ private fun QuickAdd(viewModel: FocusViewModel) {
   }
 }
 
+/**
+ * The category of the next quick add, one chip per category in a row that scrolls sideways (requirements §5.5).
+ * INBOX, the default, comes first so the chosen chip is in view when the screen opens; the rest keep the list order.
+ * (The desktop keeps the list order everywhere to match Alt+1..7, which a phone does not have.)
+ */
+@Composable
+private fun CategoryChips(selected: Priority, onSelect: (Priority) -> Unit) {
+  val label = stringResource(R.string.focus_new_task_category)
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .horizontalScroll(rememberScrollState())
+      .selectableGroup()
+      .semantics { contentDescription = label },
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    CHIP_ORDER.forEach { p ->
+      val isSelected = p == selected
+      FilterChip(
+        selected = isSelected,
+        onClick = { onSelect(p) },
+        label = { Text(p.shortName, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+        leadingIcon = { Box(Modifier.size(8.dp).background(p.color, RoundedCornerShape(2.dp))) },
+        shape = RoundedCornerShape(16.dp),
+        colors = FilterChipDefaults.filterChipColors(
+          containerColor = ShiodokiColors.Surface,
+          labelColor = ShiodokiColors.Text,
+          selectedContainerColor = p.selectedFill,
+          selectedLabelColor = p.selectedText,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+          enabled = true,
+          selected = isSelected,
+          borderColor = ShiodokiColors.Outline,
+          selectedBorderColor = p.color,
+        ),
+      )
+    }
+  }
+}
+
+private val CHIP_ORDER: List<Priority> = listOf(Priority.DEFAULT) + Priority.entries.filter { it != Priority.DEFAULT }
+
+/**
+ * The folded categories pinned below the list (requirements §7.1, v0.37), with their counts. Pinned, not at the end
+ * of the list, so the count stays in view with a long list. Opening one adds its group to the list (see [foldGroups]).
+ * Side by side in one row, not stacked as on the desktop, so they take only 48dp from the list; the action ("Open to
+ * sort", "Close") is the click label for TalkBack, since half a row has no room for it.
+ */
+@Composable
+private fun FoldBars(bars: List<FoldBar>, onToggle: (Priority) -> Unit) = Column {
+  HorizontalDivider(color = ShiodokiColors.Outline)
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    bars.forEach { bar ->
+      val action = when {
+        bar.open -> R.string.fold_close
+        bar.priority == Priority.INBOX -> R.string.fold_open_to_sort
+        else -> R.string.fold_open
+      }
+      Row(
+        modifier = Modifier
+          .weight(1f)
+          .heightIn(min = 48.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .clickable(role = Role.Button, onClickLabel = stringResource(action)) { onToggle(bar.priority) }
+          .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Box(Modifier.size(8.dp).background(bar.priority.color, RoundedCornerShape(2.dp)))
+        Text(
+          bar.priority.shortName,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 0.08.em,
+          color = ShiodokiColors.TextMuted,
+        )
+        Text(
+          bar.count.toString(),
+          fontFamily = MonoFamily,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          color = bar.priority.selectedText,
+          modifier = Modifier
+            .background(bar.priority.selectedFill, RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        Icon(
+          if (bar.open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+          contentDescription = null,
+          tint = ShiodokiColors.TextMuted,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+  }
+}
+
 /** Swipe completes, a long press drags the row to another place or priority (design §5.7). */
 @Composable
 private fun TaskList(
   groups: List<PriorityGroup>?,
+  showEmpty: Boolean,
   highlightedId: String?,
+  revealKey: String?,
   onSelect: (Task) -> Unit,
   onComplete: (taskId: String) -> Unit,
   onMove: (TaskDrop) -> Boolean,
@@ -335,7 +465,7 @@ private fun TaskList(
     groups == null -> Box(modifier.fillMaxWidth(), Alignment.Center) {
       CircularProgressIndicator(color = ShiodokiColors.Accent)
     }
-    groups.isEmpty() -> Box(modifier.fillMaxWidth(), Alignment.Center) {
+    groups.isEmpty() && showEmpty -> Box(modifier.fillMaxWidth(), Alignment.Center) {
       Text(stringResource(R.string.no_open_tasks), color = ShiodokiColors.TextMuted)
     }
     else -> GroupedTaskList(
@@ -346,8 +476,9 @@ private fun TaskList(
       spacing = 10.dp,
       headingGap = 12.dp,
       rowShape = RoundedCornerShape(16.dp),
-      // A task added with QuickAdd goes to the end of NOW, which can be below the fold.
-      revealTaskId = highlightedId,
+      // A task added with QuickAdd goes to the end of its category, which can be below the fold, and an opened fold
+      // joins the list at its usual place.
+      revealKey = revealKey,
     ) { task ->
       SwipeToComplete(onComplete = { onComplete(task.id) }, modifier = Modifier) {
         TaskRow(task, highlighted = task.id == highlightedId, onClick = { onSelect(task) })

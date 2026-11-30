@@ -42,6 +42,7 @@
   <string name="priority_anytime">いつでも</string>
   <string name="priority_someday">いつか</string>
   <string name="priority_break">休憩</string>
+  <string name="priority_inbox">未分類</string>
 
   <!-- Sync status -->
   <string name="sync_synced">同期済み</string>
@@ -52,7 +53,11 @@
   <string name="focus_subtitle">選んだタスクで、画面を消すまで記録します</string>
   <string name="focus_same_as_pc">PC と同じ</string>
   <string name="focus_last_on_phone">スマホで前回</string>
-  <string name="focus_new_task_placeholder">新しいタスク（今すぐ）</string>
+  <string name="focus_new_task_placeholder">新しいタスク</string>
+  <string name="focus_new_task_category">新しいタスクの分類</string>
+  <string name="fold_open_to_sort">開いて仕分ける</string>
+  <string name="fold_open">開く</string>
+  <string name="fold_close">閉じる</string>
   <string name="focus_banner">フォーカス · タスクを選んで記録開始</string>
   <string name="focus_resume">再開</string>
   <string name="focus_start_confirm">「%1$s」をはじめます</string>

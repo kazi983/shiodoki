@@ -59,7 +59,7 @@ class GroupedTaskListTest {
         onMove = { drops += it; true },
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(0.dp),
-        revealTaskId = revealTaskId,
+        revealKey = revealTaskId,
       ) { task ->
         SwipeToComplete(onComplete = { completed += task.id }, modifier = Modifier) {
           TaskRow(task, detail = "", onClick = { clicks += task.id })
@@ -135,7 +135,7 @@ class GroupedTaskListTest {
     rule.onNodeWithText("t40").assertIsDisplayed()
     release("t01")
     // Below the last row there are only the empty headings, so it lands under the last one.
-    assertEquals(TaskDrop("t01", Priority.BREAK, listOf("t01")), drops.single())
+    assertEquals(TaskDrop("t01", Priority.INBOX, listOf("t01")), drops.single())
   }
 
   @Test

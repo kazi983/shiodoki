@@ -29,7 +29,7 @@ class TaskListEntryTest {
     assertEquals(
       listOf(
         "heading:NOW", "n1", "n2", "heading:ROUTINE", "heading:SOONER", "heading:ANYTIME",
-        "heading:SOMEDAY", "s1", "heading:BREAK",
+        "heading:SOMEDAY", "s1", "heading:BREAK", "heading:INBOX",
       ),
       entriesOf(groups, allHeadings = true).keys(),
     )
