@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -261,6 +262,72 @@ class FocusControllerTest {
     h.start()
     h.controller.onLeave()
     assertTrue(h.state is FocusState.Running)
+  }
+
+  // --- notification tap ---
+
+  @Test
+  fun `a notification tap while idle prompts without starting the screen again`() = runTest {
+    val h = Harness(this)
+    assertTrue(h.controller.onPickRequested())
+    assertEquals(FocusState.Prompting, h.state)
+    // The tap itself opens the activity.
+    assertEquals(0, h.screen.shown)
+  }
+
+  @Test
+  fun `a notification tap while running records the session as completed and prompts`() = runTest {
+    val h = Harness(this)
+    h.start()
+    h.advance(10 * MINUTE)
+    assertTrue(h.controller.onPickRequested())
+    runCurrent()
+    assertEquals(FocusState.Prompting, h.state)
+    assertEquals(1, h.recorded.size)
+    assertEquals(EndReason.COMPLETED, h.recorded[0].endReason)
+    assertEquals(T0.plusMillis(10 * MINUTE), h.recorded[0].endedAt)
+    assertNull(h.store.saved)
+
+    // The interval timer of the finished session is gone.
+    h.advance(30 * MINUTE)
+    assertEquals(FocusState.Prompting, h.state)
+    assertEquals(1, h.recorded.size)
+
+    h.controller.onTaskSelected("t2", "数学")
+    runCurrent()
+    assertEquals("s2", (h.state as FocusState.Running).sessionId)
+  }
+
+  @Test
+  fun `a notification tap while away cancels the re-prompt`() = runTest {
+    val h = Harness(this)
+    h.controller.onUnlock()
+    h.controller.onLeave()
+    assertTrue(h.controller.onPickRequested())
+    assertEquals(FocusState.Prompting, h.state)
+
+    h.advance(MINUTE)
+    assertEquals(1, h.screen.shown)
+  }
+
+  @Test
+  fun `a notification tap while prompting changes nothing`() = runTest {
+    val h = Harness(this)
+    h.controller.onUnlock()
+    assertTrue(h.controller.onPickRequested())
+    assertEquals(FocusState.Prompting, h.state)
+    assertEquals(1, h.screen.shown)
+  }
+
+  @Test
+  fun `a notification tap that may not prompt keeps the running session`() = runTest {
+    val h = Harness(this)
+    h.start()
+    h.canPrompt = false
+    assertFalse(h.controller.onPickRequested())
+    runCurrent()
+    assertTrue(h.state is FocusState.Running)
+    assertTrue(h.recorded.isEmpty())
   }
 
   // --- screen off ---
