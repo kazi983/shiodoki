@@ -96,24 +96,29 @@ class FocusService : LifecycleService() {
   }
 
   private fun buildNotification(): Notification {
-    val text = when {
-      container.authManager.account.value == null -> getString(R.string.notification_sign_in)
-      container.encryption.state.value != KeyState.Unlocked -> getString(R.string.notification_unlock)
-      !FocusPermission.OVERLAY.isGranted(this) -> getString(R.string.notification_missing_permission)
-      else -> when (val s = controller.state.value) {
-        is FocusState.Running -> getString(
-          R.string.notification_running,
-          s.taskName,
-          s.startedAt.atZone(ZoneId.systemDefault()).format(TIME),
-        )
-        else -> getString(R.string.notification_idle)
-      }
+    val missing = when {
+      container.authManager.account.value == null -> R.string.notification_sign_in
+      container.encryption.state.value != KeyState.Unlocked -> R.string.notification_unlock
+      !FocusPermission.OVERLAY.isGranted(this) -> R.string.notification_missing_permission
+      else -> null
     }
+    val running = controller.state.value as? FocusState.Running
+    val text = when {
+      missing != null -> getString(missing)
+      running != null -> getString(
+        R.string.notification_running,
+        running.taskName,
+        running.startedAt.atZone(ZoneId.systemDefault()).format(TIME),
+      )
+      else -> getString(R.string.notification_idle)
+    }
+    // Ready to choose: the tap opens the focus screen (and ends a running session, like the
+    // desktop overlay click). Otherwise the app, where the missing step can be done.
     val openApp = PendingIntent.getActivity(
       this,
       0,
-      Intent(this, MainActivity::class.java),
-      PendingIntent.FLAG_IMMUTABLE,
+      if (missing == null) FocusActivity.pickIntent(this) else Intent(this, MainActivity::class.java),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_notification)

@@ -21,6 +21,6 @@ class SessionTest {
 
   @Test
   fun `end reasons use the Firestore values`() {
-    assertEquals(listOf("screen_off", "interval", "app_exit"), EndReason.entries.map { it.value })
+    assertEquals(listOf("screen_off", "interval", "app_exit", "completed"), EndReason.entries.map { it.value })
   }
 }
