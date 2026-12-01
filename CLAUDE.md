@@ -24,11 +24,8 @@ app are written in both Japanese and English; change both together.
 - Write comments, commit messages, and identifiers in English.
 - Push work to a branch named after the change (`feat/…`, `fix/…`, `docs/…`, e.g.
   `feat/routine-break-categories`), not to an auto-generated session branch.
-- When app work (desktop or Android) is done in a remote (cloud) session, build an installable package of each
-  changed app, send it in the chat, and open the pull request before replying that the work is done. Android: the
-  debug APK (`./gradlew assembleDebug`). Desktop: the Linux `.deb` (`npm run dist:linux` in `desktop/`);
-  `resources/oauth-client.json` is not in a remote session, so say that this package cannot sign in with Google
-  (local mode only).
+- When Android work is done in a remote (cloud) session, build the debug APK, send it in the chat, and open
+  the pull request before replying that the work is done.
 - Firebase config values in `desktop/src/shared/firebaseConfig.ts` are public by design. Never
   commit `desktop/resources/oauth-client.json` (Google OAuth client, gitignored) or any service
   account key.
