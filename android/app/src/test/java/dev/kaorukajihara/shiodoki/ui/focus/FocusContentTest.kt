@@ -83,6 +83,23 @@ class FocusContentTest {
   }
 
   @Test
+  fun `an INBOX row's sort button shows the strip, and a chip moves on to the next INBOX task`() {
+    rule.setContent { FocusContent(vm) }
+    rule.onNode(clickLabel("Open to sort")).performClick()
+    rule.onNodeWithContentDescription("Sort n1").assertDoesNotExist()
+    rule.onNodeWithContentDescription("Sort i1").performClick()
+    rule.onNodeWithText("Move to").assertIsDisplayed()
+
+    rule.onNodeWithContentDescription("Move i1 to SOMEDAY").performClick()
+    assertEquals("i1", repo.updates.single().first)
+    assertEquals(Priority.SOMEDAY, repo.updates.single().second.priority)
+    rule.onNodeWithContentDescription("Move i2 to SOMEDAY").assertIsDisplayed()
+
+    rule.onNodeWithContentDescription("Stop sorting").performClick()
+    rule.onNodeWithText("Move to").assertDoesNotExist()
+  }
+
+  @Test
   fun `typing filters the list, opens folded matches and offers to create`() {
     rule.setContent { FocusContent(vm) }
     rule.onNodeWithText("Search or create").performTextInput("I")

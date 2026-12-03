@@ -296,11 +296,37 @@ export function PickerPage() {
       if (await window.api.dialog.confirm(common.quit, common.quitConfirm)) await window.api.nav.exit();
     });
 
-  /** Move an INBOX task to the end of another category (the chips under the INBOX list). */
+  /**
+   * Move an INBOX task to the end of another category (the chips under the INBOX list). The next INBOX task is
+   * selected, so the INBOX can be sorted one chip press after another (requirements §7.1).
+   */
   const sortTask = (task: Task, priority: Priority) =>
     run(async () => {
+      // Selected before the move: the moved task would otherwise stay selected in the main list and scroll to it.
+      select(nextInboxTask(foldRows.INBOX, task.id)?.id ?? mainTasks[0]?.id ?? null);
       await window.api.tasks.move({ taskId: task.id, priority, orderedIds: [task.id] }, false);
     });
+
+  /**
+   * A category chip (or Alt+1..7) also shows that category: its heading at the top of the main list, or its bar
+   * opened. Nothing moves for a category without tasks; while searching, the bars follow the matches.
+   */
+  function revealCategory(p: Priority) {
+    if (isFolded(p)) {
+      if (!searching && foldRows[p].length > 0) setFoldOpen((open) => (open[p] ? open : { ...open, [p]: true }));
+      return;
+    }
+    const list = listRef.current;
+    const heading = list?.querySelector(`[data-priority="${p}"]`);
+    if (!list || !heading) return;
+    const top = heading.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollBy({ top, behavior: "smooth" });
+  }
+
+  function chooseCategory(p: Priority) {
+    setAddPriority(p);
+    revealCategory(p);
+  }
 
   const toggleFold = (f: Folded) => {
     // While searching, a bar follows its matches.
@@ -372,7 +398,7 @@ export function PickerPage() {
     const chosen = digit ? PRIORITIES[Number(digit[1]) - 1] : undefined;
     if (e.altKey && chosen) {
       e.preventDefault();
-      setAddPriority(chosen);
+      chooseCategory(chosen);
       return;
     }
     // The IME uses the arrow keys and Enter while composing.
@@ -525,7 +551,7 @@ export function PickerPage() {
             aria-keyshortcuts={`Alt+${i + 1}`}
             title={text.categoryChipTitle(priority[p], i + 1)}
             onClick={() => {
-              setAddPriority(p);
+              chooseCategory(p);
               inputRef.current?.focus();
             }}
           >
@@ -679,6 +705,12 @@ export function PickerPage() {
       </footer>
     </main>
   );
+}
+
+/** The INBOX task to select after `taskId` is sorted out: the one below it, else the one above. */
+function nextInboxTask(rows: readonly Task[], taskId: string): Task | undefined {
+  const i = rows.findIndex((t) => t.id === taskId);
+  return i < 0 ? undefined : (rows[i + 1] ?? rows[i - 1]);
 }
 
 /** A category collapsed into a bar below the main list: its heading with a count, and its rows while open. */
@@ -840,7 +872,7 @@ function PickerLine({
   const { ref, listeners, style, isDragging } = useSortableLine(entry, first);
   if (entry.kind === "heading") {
     return (
-      <div ref={ref} style={style} className="group-label">
+      <div ref={ref} style={style} className="group-label" data-priority={entry.priority}>
         <span className="group-dot" style={{ background: PRIORITY_META[entry.priority].dot }} />
         {PRIORITY_META[entry.priority].shortName}
         {text.showPriorityLabel && <span className="jp">{priority[entry.priority]}</span>}

@@ -77,6 +77,11 @@
   <string name="fold_open_to_sort">Open to sort</string>
   <string name="fold_open">Open</string>
   <string name="fold_close">Close</string>
+  <!-- The sort button on an INBOX row of the focus screen, and the strip it shows below the list. -->
+  <string name="focus_sort_task">Sort %1$s</string>
+  <string name="focus_sort_to">Move to</string>
+  <string name="focus_sort_chip">Move %1$s to %2$s</string>
+  <string name="focus_sort_stop">Stop sorting</string>
   <string name="focus_banner">Focus · Pick a task to start recording</string>
   <string name="focus_resume">Resume</string>
   <string name="focus_start_confirm">Starting “%1$s”</string>
