@@ -126,6 +126,8 @@
 | 元に戻す                   | Undo                       | スナックバー                                                        |      |
 | 完了しました               | Task completed             | スナックバー                                                        |      |
 | X → Y に移動しました       | Moved X → Y                | スナックバー。ドラッグで分類を変えたとき（X・Y は分類のキー）       |      |
+| 移す                       | Move to                    | INBOX のタスクを分類チップで仕分ける（タスク選択画面、Android）     |      |
+| 仕分ける / 仕分けをやめる  | Sort / Stop sorting        | Android フォーカス画面の INBOX の行のボタンと、仕分けの帯を閉じる   |      |
 | 検索                       | Search                     | `Search tasks`                                                      |      |
 | 作成日                     | Created                    |                                                                     |      |
 | 時間                       | Time                       | 一覧の列見出し                                                      |      |

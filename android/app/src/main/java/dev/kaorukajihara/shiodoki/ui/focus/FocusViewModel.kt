@@ -28,6 +28,7 @@ import dev.kaorukajihara.shiodoki.model.sameName
 import dev.kaorukajihara.shiodoki.model.searchKey
 import dev.kaorukajihara.shiodoki.model.withEndSortOrder
 import dev.kaorukajihara.shiodoki.ui.components.TaskListEntry
+import dev.kaorukajihara.shiodoki.ui.home.ListReveal
 import dev.kaorukajihara.shiodoki.ui.home.PcStatus
 import dev.kaorukajihara.shiodoki.ui.home.PriorityGroup
 import dev.kaorukajihara.shiodoki.ui.home.toHomeUiState
@@ -176,8 +177,21 @@ class FocusViewModel(
   var openFolds by mutableStateOf(emptySet<Priority>())
     private set
 
-  /** The list entry to scroll to the middle: a task just added, or the heading of a fold just opened. */
-  var revealKey by mutableStateOf<String?>(null)
+  /**
+   * The list entry to scroll to: a task just added, or the heading of a fold just opened (to the middle), or the heading
+   * of the category chip just tapped (to the top).
+   */
+  var reveal by mutableStateOf<ListReveal?>(null)
+    private set
+
+  /** The key of [reveal]. */
+  val revealKey: String? get() = reveal?.key
+
+  /**
+   * The INBOX task being sorted with the sort strip, or null (requirements §7.1, v0.41). Sorting it selects the next
+   * INBOX task, so the INBOX can be emptied one chip tap after another.
+   */
+  var sortingId by mutableStateOf<String?>(null)
     private set
 
   fun onNewTaskNameChange(value: String) {
@@ -185,8 +199,48 @@ class FocusViewModel(
     error = null
   }
 
+  /**
+   * A category chip: the category of the next quick add, and that category is shown (requirements §7.1, v0.41). Its
+   * heading scrolls to the top of the list; a folded category opens first. Nothing scrolls for a category with no task
+   * in the list (none at all, or no match while searching; the folds stay as they are while searching).
+   */
   fun onNewTaskPriorityChange(priority: Priority) {
     newTaskPriority = priority
+    val groups = toHomeUiState(repository.snapshot.value).groups ?: return
+    val searching = searchKey(newTaskName).isNotEmpty()
+    if (!searching && priority in FOLDED && groups.any { it.priority == priority }) openFolds = openFolds + priority
+    val shown = toFocusList(groups, emptyList(), newTaskName, openFolds).groups
+    if (shown.any { it.priority == priority }) reveal = ListReveal(TaskListEntry.Heading(priority).key, atTop = true)
+  }
+
+  /** The sort button on an INBOX row: shows the sort strip for that task, or hides it when it is already shown. */
+  fun toggleSorting(taskId: String) {
+    sortingId = taskId.takeIf { it != sortingId }
+  }
+
+  /** The close button of the sort strip. */
+  fun stopSorting() {
+    sortingId = null
+  }
+
+  /**
+   * A chip of the sort strip: the drop that moves the sorted task to the end of [priority] (for `onMove`, which also
+   * offers an undo), or null when there is no task to sort. The INBOX task below it is selected next, else the one
+   * above it; with none left the strip closes. While searching, only the matches count.
+   */
+  fun sortTo(priority: Priority): TaskDrop? {
+    val taskId = sortingId ?: return null
+    val groups = toHomeUiState(repository.snapshot.value).groups.orEmpty()
+    val inbox = toFocusList(groups, emptyList(), newTaskName, openFolds + Priority.INBOX).groups
+      .find { it.priority == Priority.INBOX }?.tasks.orEmpty()
+    val index = inbox.indexOfFirst { it.id == taskId }
+    if (index < 0) {
+      sortingId = null
+      return null
+    }
+    sortingId = (inbox.getOrNull(index + 1) ?: inbox.getOrNull(index - 1))?.id
+    val target = groups.find { it.priority == priority }?.tasks.orEmpty().map { it.id }
+    return TaskDrop(taskId, priority, target + taskId)
   }
 
   /** A completed task named like the input, waiting for "Reopen and start / Create new / Cancel" (v0.38). */
@@ -222,7 +276,7 @@ class FocusViewModel(
     // A task added into a fold must be seen, like on the desktop picker.
     if (input.priority in FOLDED) openFolds = openFolds + input.priority
     addedTaskId = id
-    revealKey = id
+    reveal = ListReveal(id)
     newTaskName = ""
     newTaskPriority = Priority.DEFAULT
   }
@@ -270,10 +324,12 @@ class FocusViewModel(
     if (priority in openFolds) {
       openFolds = openFolds - priority
       // Cleared, so that opening it again scrolls once more.
-      if (revealKey == heading) revealKey = null
+      if (revealKey == heading) reveal = null
+      // The strip of a task that is no longer shown would sort something out of sight.
+      if (priority == Priority.INBOX) sortingId = null
     } else {
       openFolds = openFolds + priority
-      revealKey = heading
+      reveal = ListReveal(heading)
     }
   }
 

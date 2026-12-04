@@ -4,6 +4,7 @@ import dev.kaorukajihara.shiodoki.data.DesktopStateRepository
 import dev.kaorukajihara.shiodoki.data.DesktopStateSnapshot
 import dev.kaorukajihara.shiodoki.data.FakeTaskRepository
 import dev.kaorukajihara.shiodoki.model.Priority
+import dev.kaorukajihara.shiodoki.model.TaskDrop
 import dev.kaorukajihara.shiodoki.model.TaskInput
 import dev.kaorukajihara.shiodoki.model.TaskInputError
 import dev.kaorukajihara.shiodoki.task
@@ -127,6 +128,100 @@ class FocusViewModelTest {
     vm.toggleFold(Priority.ROUTINE)
     assertTrue(vm.openFolds.isEmpty())
     assertNull(vm.revealKey)
+  }
+}
+
+/** The category chips show their category, and the sort strip sorts INBOX one task after another (v0.41). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class FocusChipAndSortTest {
+  private val repo = FakeTaskRepository(
+    listOf(
+      task("n1"),
+      task("s1", priority = Priority.SOMEDAY),
+      task("i1", priority = Priority.INBOX, createdAt = "2026-01-01T00:00:01Z"),
+      task("i2", priority = Priority.INBOX, createdAt = "2026-01-01T00:00:02Z"),
+      task("i3", priority = Priority.INBOX, createdAt = "2026-01-01T00:00:03Z"),
+    ),
+  )
+  private val desktop = object : DesktopStateRepository {
+    override val snapshot = MutableStateFlow<DesktopStateSnapshot?>(null)
+  }
+  private val vm by lazy { FocusViewModel(repo, desktop, flowOf(null)) { _, _ -> } }
+
+  @Before
+  fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+  @After
+  fun tearDown() = Dispatchers.resetMain()
+
+  @Test
+  fun `a chip scrolls its heading to the top, each time it is tapped`() {
+    vm.onNewTaskPriorityChange(Priority.SOMEDAY)
+    val first = vm.reveal
+    assertEquals(TaskListEntry.Heading(Priority.SOMEDAY).key, first?.key)
+    assertTrue(first!!.atTop)
+
+    vm.onNewTaskPriorityChange(Priority.SOMEDAY)
+    assertTrue("a new request scrolls again", vm.reveal !== first)
+  }
+
+  @Test
+  fun `a chip opens its fold, and nothing scrolls for a category without tasks`() {
+    vm.onNewTaskPriorityChange(Priority.INBOX)
+    assertEquals(setOf(Priority.INBOX), vm.openFolds)
+    assertEquals(TaskListEntry.Heading(Priority.INBOX).key, vm.revealKey)
+
+    vm.onNewTaskPriorityChange(Priority.ROUTINE)
+    assertEquals("no ROUTINE tasks: no bar to open", setOf(Priority.INBOX), vm.openFolds)
+    assertEquals(TaskListEntry.Heading(Priority.INBOX).key, vm.revealKey)
+    assertEquals(Priority.ROUTINE, vm.newTaskPriority)
+  }
+
+  @Test
+  fun `while searching a chip leaves the folds alone and scrolls only to a heading with matches`() {
+    vm.onNewTaskNameChange("i")
+    vm.onNewTaskPriorityChange(Priority.INBOX)
+    assertTrue(vm.openFolds.isEmpty())
+    assertEquals(TaskListEntry.Heading(Priority.INBOX).key, vm.revealKey)
+
+    vm.onNewTaskPriorityChange(Priority.NOW)
+    assertEquals("n1 does not match", TaskListEntry.Heading(Priority.INBOX).key, vm.revealKey)
+  }
+
+  @Test
+  fun `sorting moves the task to the end of the category and chooses the next INBOX task`() {
+    vm.toggleSorting("i2")
+    assertEquals(TaskDrop("i2", Priority.SOMEDAY, listOf("s1", "i2")), vm.sortTo(Priority.SOMEDAY))
+    assertEquals("the one below", "i3", vm.sortingId)
+
+    // The sorted task leaves the INBOX with the next snapshot.
+    repo.snapshot.value = repo.snapshot.value?.let { snap ->
+      snap.copy(tasks = snap.tasks.map { if (it.id == "i2") it.copy(priority = Priority.SOMEDAY) else it })
+    }
+    assertEquals(TaskDrop("i3", Priority.NOW, listOf("n1", "i3")), vm.sortTo(Priority.NOW))
+    assertEquals("the last one: the one above", "i1", vm.sortingId)
+  }
+
+  @Test
+  fun `sorting the last INBOX task closes the strip`() {
+    vm.toggleSorting("i1")
+    vm.onNewTaskNameChange("i1")
+    assertEquals(TaskDrop("i1", Priority.BREAK, listOf("i1")), vm.sortTo(Priority.BREAK))
+    assertNull("the only match", vm.sortingId)
+    assertNull(vm.sortTo(Priority.BREAK))
+  }
+
+  @Test
+  fun `the sort button toggles the strip, and closing the INBOX fold closes it`() {
+    vm.toggleSorting("i1")
+    assertEquals("i1", vm.sortingId)
+    vm.toggleSorting("i1")
+    assertNull(vm.sortingId)
+
+    vm.toggleFold(Priority.INBOX)
+    vm.toggleSorting("i1")
+    vm.toggleFold(Priority.INBOX)
+    assertNull(vm.sortingId)
   }
 }
 

@@ -198,9 +198,9 @@ internal fun ColumnScope.TaskList(
 /**
  * Tasks under priority headings; a long press on a row drags it (design §5.3). While a row is dragged every heading
  * is shown, so a task can be dropped into a priority without tasks. [rowShape] is the shape of the rows, for the
- * shadow of the dragged one. When [revealKey] changes, the list scrolls that entry (a task id, or a heading's
- * [TaskListEntry.key]) to its center once it is in [groups] (a task just added lands at the end of its priority, often
- * below the fold).
+ * shadow of the dragged one. For each new [reveal], the list scrolls its entry (a task id, or a heading's
+ * [TaskListEntry.key]) to its center, or to the top, once it is in [groups] (a task just added lands at the end of its
+ * priority, often below the fold).
  */
 @Composable
 internal fun GroupedTaskList(
@@ -211,7 +211,7 @@ internal fun GroupedTaskList(
   spacing: Dp = 8.dp,
   headingGap: Dp = 16.dp,
   rowShape: Shape = RoundedCornerShape(12.dp),
-  revealKey: String? = null,
+  reveal: ListReveal? = null,
   /** False while the focus screen searches (requirements §7.1: no drag on a filtered list). */
   dragEnabled: Boolean = true,
   /** Items after the groups, outside the drag (the focus screen's completed matches). */
@@ -222,11 +222,11 @@ internal fun GroupedTaskList(
   val drag = rememberTaskDragState(listState, groups, onMove)
   val entries = drag.entries ?: entriesOf(groups, allHeadings = false)
   val currentEntries by rememberUpdatedState(entries)
-  LaunchedEffect(revealKey) {
-    val id = revealKey ?: return@LaunchedEffect
+  LaunchedEffect(reveal) {
+    val target = reveal ?: return@LaunchedEffect
     // The new task shows up with the next snapshot of the repository, not right after the add.
-    val index = snapshotFlow { currentEntries.indexOfFirst { it.key == id } }.first { it >= 0 }
-    listState.scrollToCenter(index)
+    val index = snapshotFlow { currentEntries.indexOfFirst { it.key == target.key } }.first { it >= 0 }
+    if (target.atTop) listState.animateScrollToItem(index) else listState.scrollToCenter(index)
   }
   LazyColumn(
     state = listState,
@@ -250,6 +250,12 @@ internal fun GroupedTaskList(
     footer()
   }
 }
+
+/**
+ * A request to scroll [GroupedTaskList] to the entry with [key]: to the middle, or with [atTop] to the top. Compared by
+ * identity, so asking again for the same entry scrolls again (the list may have been scrolled away since).
+ */
+class ListReveal(val key: String, val atTop: Boolean = false)
 
 /**
  * Scrolls until the middle of the item at [index] is at the middle of the viewport (inside the content padding), or as
