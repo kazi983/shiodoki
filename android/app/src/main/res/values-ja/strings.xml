@@ -68,6 +68,10 @@
   <string name="fold_open_to_sort">開いて仕分ける</string>
   <string name="fold_open">開く</string>
   <string name="fold_close">閉じる</string>
+  <string name="focus_sort_task">%1$s を仕分ける</string>
+  <string name="focus_sort_to">移す</string>
+  <string name="focus_sort_chip">%1$s を %2$s に移す</string>
+  <string name="focus_sort_stop">仕分けをやめる</string>
   <string name="focus_banner">フォーカス · タスクを選んで記録開始</string>
   <string name="focus_resume">再開</string>
   <string name="focus_start_confirm">「%1$s」をはじめます</string>

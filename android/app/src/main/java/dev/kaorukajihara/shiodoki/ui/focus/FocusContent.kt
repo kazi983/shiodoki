@@ -1,6 +1,7 @@
 package dev.kaorukajihara.shiodoki.ui.focus
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,16 +34,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -81,6 +86,7 @@ import dev.kaorukajihara.shiodoki.ui.components.SwipeToComplete
 import dev.kaorukajihara.shiodoki.ui.components.showWithUndo
 import dev.kaorukajihara.shiodoki.ui.components.strokeIcon
 import dev.kaorukajihara.shiodoki.ui.home.GroupedTaskList
+import dev.kaorukajihara.shiodoki.ui.home.ListReveal
 import dev.kaorukajihara.shiodoki.ui.home.rememberMoveWithUndo
 import dev.kaorukajihara.shiodoki.ui.message
 import dev.kaorukajihara.shiodoki.ui.rememberDateFormatter
@@ -134,12 +140,15 @@ fun FocusContent(viewModel: FocusViewModel) {
       // Pinned above the list, so many matches never push it out of view (requirements §7.1).
       list?.createName?.let { CreateRow(it, viewModel.newTaskPriority, onClick = viewModel::quickAdd) }
 
+      // The strip only shows while its task is in the list (not completed, moved elsewhere or hidden by the search).
+      val sorting = list?.groups?.find { it.priority == Priority.INBOX }?.tasks?.find { it.id == viewModel.sortingId }
       Box(Modifier.weight(1f)) {
         TaskList(
           list = list,
-          highlightedId = viewModel.addedTaskId,
-          revealKey = viewModel.revealKey,
+          highlightedIds = setOfNotNull(viewModel.addedTaskId, sorting?.id),
+          reveal = viewModel.reveal,
           onSelect = { viewModel.select(it.id, it.name) },
+          onSort = { viewModel.toggleSorting(it.id) },
           onSelectCompleted = viewModel::selectCompleted,
           onComplete = { taskId ->
             viewModel.complete(taskId)
@@ -151,6 +160,9 @@ fun FocusContent(viewModel: FocusViewModel) {
           modifier = Modifier.fillMaxSize(),
         )
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+      }
+      sorting?.let { task ->
+        SortStrip(task, onSort = { p -> viewModel.sortTo(p)?.let(onMove) }, onClose = viewModel::stopSorting)
       }
       list?.bars?.takeIf { it.isNotEmpty() }?.let { FoldBars(it, onToggle = viewModel::toggleFold) }
     }
@@ -505,6 +517,55 @@ private fun FoldBars(bars: List<FoldBar>, onToggle: (Priority) -> Unit) = Column
   }
 }
 
+/**
+ * "移す [NOW] [ROUTINE] …" for the INBOX task chosen with its sort button, pinned below the list like the fold bars
+ * (requirements §7.1, v0.41). A chip moves the task to the end of that category and the next INBOX task is chosen, so
+ * the strip stays for it; × closes the strip.
+ */
+@Composable
+private fun SortStrip(task: Task, onSort: (Priority) -> Unit, onClose: () -> Unit) = Column {
+  HorizontalDivider(color = ShiodokiColors.Outline)
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Text(
+      stringResource(R.string.focus_sort_to),
+      fontSize = 11.sp,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.08.em,
+      color = ShiodokiColors.TextMuted,
+    )
+    Row(
+      modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      SORT_TARGETS.forEach { p ->
+        val label = stringResource(R.string.focus_sort_chip, task.name, p.shortName)
+        AssistChip(
+          onClick = { onSort(p) },
+          label = { Text(p.shortName, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+          leadingIcon = { Box(Modifier.size(8.dp).background(p.color, RoundedCornerShape(2.dp))) },
+          shape = RoundedCornerShape(16.dp),
+          colors = AssistChipDefaults.assistChipColors(
+            containerColor = ShiodokiColors.Surface,
+            labelColor = ShiodokiColors.Text,
+          ),
+          border = BorderStroke(1.dp, ShiodokiColors.Outline),
+          modifier = Modifier.semantics { contentDescription = label },
+        )
+      }
+    }
+    IconButton(onClick = onClose) {
+      Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.focus_sort_stop), tint = ShiodokiColors.TextMuted)
+    }
+  }
+}
+
+/** The categories an INBOX task can be sorted into, in the list order. */
+private val SORT_TARGETS: List<Priority> = Priority.entries.filter { it != Priority.INBOX }
+
 /** "＋「牛乳」を INBOX に作成": creates the typed name in the chip category (requirements §7.1, v0.36). */
 @Composable
 private fun CreateRow(name: String, priority: Priority, onClick: () -> Unit) {
@@ -540,9 +601,10 @@ private fun CreateRow(name: String, priority: Priority, onClick: () -> Unit) {
 @Composable
 private fun TaskList(
   list: FocusList?,
-  highlightedId: String?,
-  revealKey: String?,
+  highlightedIds: Set<String>,
+  reveal: ListReveal?,
   onSelect: (Task) -> Unit,
+  onSort: (Task) -> Unit,
   onSelectCompleted: (Task) -> Unit,
   onComplete: (taskId: String) -> Unit,
   onMove: (TaskDrop) -> Boolean,
@@ -575,10 +637,16 @@ private fun TaskList(
       rowShape = RoundedCornerShape(16.dp),
       // A task added with QuickAdd goes to the end of its category, which can be below the fold, and an opened fold
       // joins the list at its usual place.
-      revealKey = revealKey,
+      reveal = reveal,
     ) { task ->
       SwipeToComplete(onComplete = { onComplete(task.id) }, modifier = Modifier) {
-        TaskRow(task, highlighted = task.id == highlightedId, onClick = { onSelect(task) })
+        TaskRow(
+          task,
+          highlighted = task.id in highlightedIds,
+          onClick = { onSelect(task) },
+          // Only INBOX tasks wait to be sorted.
+          onSort = if (task.priority == Priority.INBOX) ({ onSort(task) }) else null,
+        )
       }
     }
   }
@@ -636,9 +704,12 @@ private fun CompletedRow(task: Task, onClick: () -> Unit) {
   }
 }
 
-/** A raised card with a play button, unlike the flat rows of the task list (tap = edit there). */
+/**
+ * A raised card with a play button, unlike the flat rows of the task list (tap = edit there). An INBOX row also has a
+ * sort button ([onSort]) for the sort strip, since a long press already drags.
+ */
 @Composable
-private fun TaskRow(task: Task, highlighted: Boolean, onClick: () -> Unit) {
+private fun TaskRow(task: Task, highlighted: Boolean, onClick: () -> Unit, onSort: (() -> Unit)? = null) {
   val shape = RoundedCornerShape(16.dp)
   Row(
     modifier = Modifier
@@ -669,6 +740,16 @@ private fun TaskRow(task: Task, highlighted: Boolean, onClick: () -> Unit) {
         color = ShiodokiColors.TextMuted,
       )
     }
+    onSort?.let {
+      IconButton(onClick = it) {
+        Icon(
+          FocusIcons.Sort,
+          contentDescription = stringResource(R.string.focus_sort_task, task.name),
+          tint = if (highlighted) ShiodokiColors.Accent else ShiodokiColors.TextMuted,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+    }
     Box(
       Modifier
         .size(44.dp)
@@ -689,4 +770,10 @@ private object FocusIcons {
     "M12 17v4",
   )
   val History = strokeIcon("History", "M3.5 12a8.5 8.5 0 1 0 2.6-6.1", "M3.5 3.5v4.5H8", "M12 8v4.5l3 1.8")
+  /** A tag: give the task a category. */
+  val Sort = strokeIcon(
+    "Sort",
+    "M3 4v7.2a1 1 0 0 0 .3.7l8.8 8.8a1 1 0 0 0 1.4 0l7.2-7.2a1 1 0 0 0 0-1.4L11.9 3.3a1 1 0 0 0-.7-.3H4a1 1 0 0 0-1 1z",
+    "M7.5 7.5h.01",
+  )
 }

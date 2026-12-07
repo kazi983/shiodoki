@@ -209,6 +209,13 @@ try {
   assert.equal(await picker.locator(".create-row").count(), 1, "a partial match still offers to create");
   await picker.press(newTask, "Escape");
   await picker.waitForSelector(".inbox:not([open])");
+  // A category chip (here Alt+7) opens a closed bar; a second press leaves it open.
+  await picker.press(newTask, "Alt+7");
+  await picker.waitForSelector(".inbox[open]");
+  await picker.press(newTask, "Alt+7");
+  await picker.waitForSelector(".inbox[open]");
+  await picker.click(".inbox > summary");
+  await picker.waitForSelector(".inbox:not([open])");
   // An exact name (in any case) hides the create row; Shift+Enter still creates (in INBOX again: Alt+7).
   await picker.fill(newTask, "inboxに追加したタスク");
   assert.equal(await picker.locator(".create-row").count(), 0, "no create row for an existing name");
@@ -223,11 +230,28 @@ try {
   });
   await picker.press(".inbox .fold-list", "Backspace");
   await picker.waitForFunction(() => document.querySelectorAll(".inbox .fold-list [role=option]").length === 1);
+  await picker.fill(newTask, "仕分けるタスク");
+  await picker.press(newTask, "Enter");
+  await picker.waitForFunction(() => document.querySelectorAll(".inbox .fold-list [role=option]").length === 2);
   await picker.click('.inbox .fold-list [role=option]:has-text("INBOXに追加したタスク")');
-  // A sort chip moves it to the end of that category.
+  // A sort chip moves it to the end of that category and selects the next INBOX task.
   await picker.click('.sort-chips button:has-text("SOMEDAY")');
-  await picker.waitForSelector('.task-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
-  assert.equal(await picker.locator(".inbox").count(), 0, "no INBOX bar without INBOX tasks");
+  await picker.waitForSelector('.inbox[open] .fold-list [aria-selected=true]:has-text("仕分けるタスク")');
+  await picker.waitForSelector('.task-list [role=option]:has-text("INBOXに追加したタスク")');
+  // Sorting the last one selects the top of the main list.
+  await picker.click('.sort-chips button:has-text("ANYTIME")');
+  await picker.waitForSelector('.task-list [aria-selected=true]:has-text("E2Eで追加したタスク")');
+  await picker.waitForSelector(".inbox", { state: "detached" });
+  // A category chip scrolls its heading to the top of the list (or as far as the list scrolls).
+  await picker.click('.category-chips button:has-text("SOMEDAY")');
+  await picker.waitForFunction(() => {
+    const list = document.querySelector(".task-list");
+    const heading = list.querySelector('[data-priority="SOMEDAY"]');
+    const atTop = Math.abs(heading.getBoundingClientRect().top - list.getBoundingClientRect().top) < 2;
+    return atTop || list.scrollTop >= list.scrollHeight - list.clientHeight - 1;
+  });
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "SOMEDAY");
+  await picker.press(newTask, "Alt+7");
 
   // ---- ROUTINE is folded below the list like INBOX, without sort chips ----
   await picker.press(newTask, "Alt+2");
@@ -289,11 +313,12 @@ try {
   await management.waitForSelector(".task-table tbody tr");
   assert.equal(await visibleOnAllWorkspaces("management"), true, "management is on every workspace");
   const rows = await management.locator(".task-table tbody tr[aria-selected]").count();
-  assert.equal(rows, 7, "3 seeded (1 completed) + 4 added (2 completed); deleted one is skipped");
+  assert.equal(rows, 8, "3 seeded (1 completed) + 5 added (2 completed); deleted one is skipped");
   // Category headings, then the completed tasks under their own heading.
   assert.deepEqual(await management.locator(".task-table .group-label").allTextContents(), [
     "NOW今すぐ",
     "SOON近いうち",
+    "ANYTIMEいつでも",
     "SOMEDAYいつか",
     "NOW今すぐ",
     "ROUTINE定期",
@@ -326,7 +351,7 @@ try {
   await management.fill('input[aria-label="新しいタスク"]', " 定期のタスク ");
   await management.press('input[aria-label="新しいタスク"]', "Enter");
   await management.waitForSelector('tr[aria-selected=true]:has-text("定期のタスク") .prio-chip:has-text("未分類")');
-  assert.equal(await management.locator(".task-table tbody tr[aria-selected]").count(), 7, "reopened, not added");
+  assert.equal(await management.locator(".task-table tbody tr[aria-selected]").count(), 8, "reopened, not added");
   await management.click('tr:has-text("いつかのタスク")');
 
   // Leaving before the pause is over still saves (checked in the store below).
