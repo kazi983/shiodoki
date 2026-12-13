@@ -19,7 +19,9 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -151,9 +153,13 @@ class GroupedTaskListTest {
   }
 
   @Test
-  fun `a swipe still completes, and a dragged row is not swiped`() {
+  fun `a swipe only reveals the complete button, and a dragged row is not swiped`() {
     show(listOf(PriorityGroup(Priority.NOW, listOf(task("n1"), task("n2"), task("n3")))))
     rule.onNodeWithText("n1").performTouchInput { swipeRight(startX = centerX, endX = right * 3, durationMillis = 300) }
+    rule.mainClock.advanceTimeBy(2000)
+    assertEquals(emptyList<String>(), completed)
+    // English is the fallback locale under Robolectric.
+    rule.onNodeWithContentDescription("Done").performClick()
     rule.mainClock.advanceTimeBy(2000)
     rule.onNodeWithText("n2").performTouchInput {
       down(center)
