@@ -65,9 +65,6 @@
   <string name="focus_same_name_message">「%1$s」は完了済みにあります。未完了に戻しますか、新しく作成しますか？</string>
   <string name="focus_create_new">新しく作成</string>
   <string name="focus_new_task_category">新しいタスクの分類</string>
-  <string name="fold_open_to_sort">開いて仕分ける</string>
-  <string name="fold_open">開く</string>
-  <string name="fold_close">閉じる</string>
   <string name="focus_sort_task">%1$s を仕分ける</string>
   <string name="focus_sort_to">移す</string>
   <string name="focus_sort_chip">%1$s を %2$s に移す</string>

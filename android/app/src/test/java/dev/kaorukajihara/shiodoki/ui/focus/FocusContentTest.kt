@@ -1,9 +1,6 @@
 package dev.kaorukajihara.shiodoki.ui.focus
 
 import android.app.Application
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -29,8 +26,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The fold bars and the quick add chips of the focus screen (requirements §7.1, §5.5), in English, on a common phone
- * size (Robolectric's default screen leaves the list almost no height under the input, chips and bars).
+ * The list and the quick add chips of the focus screen (requirements §7.1, §5.5), in English, on a common phone
+ * size (Robolectric's default screen leaves the list almost no height under the input and chips).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class, qualifiers = "w360dp-h740dp")
@@ -50,25 +47,16 @@ class FocusContentTest {
   }
   private val vm = FocusViewModel(repo, desktop, flowOf(null)) { _, _ -> }
 
-  private fun clickLabel(label: String) = SemanticsMatcher("click label $label") {
-    it.config.getOrNull(SemanticsActions.OnClick)?.label == label
-  }
-
   @Test
-  fun `INBOX and ROUTINE start folded and open into the list`() {
+  fun `INBOX and ROUTINE are in the list, and a chip scrolls to its heading`() {
     rule.setContent { FocusContent(vm) }
     rule.onNodeWithText("n1").assertIsDisplayed()
-    rule.onNodeWithText("i1").assertDoesNotExist()
-    rule.onNodeWithText("r1").assertDoesNotExist()
-    rule.onNode(clickLabel("Open")).assertIsDisplayed()
-
-    rule.onNode(clickLabel("Open to sort")).performClick()
+    rule.onNodeWithText("r1").assertIsDisplayed()
     rule.onNodeWithText("i1").assertIsDisplayed()
-    rule.onNodeWithText("r1").assertDoesNotExist()
 
-    rule.onNode(clickLabel("Close")).performClick()
-    rule.onNodeWithText("i1").assertDoesNotExist()
-    rule.onNode(clickLabel("Open to sort")).assertIsDisplayed()
+    rule.onNode(hasText("ROUTINE") and isSelectable()).performClick()
+    rule.waitForIdle()
+    rule.onNodeWithText("r1").assertIsDisplayed()
   }
 
   @Test
@@ -85,7 +73,6 @@ class FocusContentTest {
   @Test
   fun `an INBOX row's sort button shows the strip, and a chip moves on to the next INBOX task`() {
     rule.setContent { FocusContent(vm) }
-    rule.onNode(clickLabel("Open to sort")).performClick()
     rule.onNodeWithContentDescription("Sort n1").assertDoesNotExist()
     rule.onNodeWithContentDescription("Sort i1").performClick()
     rule.onNodeWithText("Move to").assertIsDisplayed()
@@ -100,13 +87,11 @@ class FocusContentTest {
   }
 
   @Test
-  fun `typing filters the list, opens folded matches and offers to create`() {
+  fun `typing filters the list and offers to create`() {
     rule.setContent { FocusContent(vm) }
     rule.onNodeWithText("Search or create").performTextInput("I")
     rule.onNodeWithText("i1").assertIsDisplayed()
     rule.onNodeWithText("n1").assertDoesNotExist()
-    // The folds are in the list while searching, so their bars are gone.
-    rule.onNode(clickLabel("Open to sort")).assertDoesNotExist()
 
     rule.onNodeWithText("Create “I” in INBOX").performClick()
     assertEquals(listOf(TaskInput("I", Priority.INBOX, "")), repo.added)
