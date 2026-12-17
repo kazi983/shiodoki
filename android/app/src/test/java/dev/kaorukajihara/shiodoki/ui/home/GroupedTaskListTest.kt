@@ -234,7 +234,7 @@ class GroupedTaskListTest {
     assertEquals(listMiddle(), middleOf("t07"), 2f)
   }
 
-  /** The focus screen reveals the heading of a fold just opened (design §5.7). */
+  /** A heading key reveals like a task key. */
   @Test
   fun `a heading key is scrolled to the middle like a task`() {
     val tasks = manyTasks()
