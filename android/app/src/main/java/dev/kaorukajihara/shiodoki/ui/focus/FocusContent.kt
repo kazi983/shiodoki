@@ -122,7 +122,7 @@ fun FocusContent(viewModel: FocusViewModel) {
       .navigationBarsPadding()
       .imePadding(),
   ) {
-    ModeBanner()
+    ModeBanner(onHold = viewModel::openHoldSheet)
 
     Column(
       modifier = Modifier
@@ -135,7 +135,7 @@ fun FocusContent(viewModel: FocusViewModel) {
         Text(stringResource(R.string.focus_subtitle), fontSize = 13.sp, color = ShiodokiColors.TextMuted)
       }
 
-      val list = state.groups?.let { toFocusList(it, state.completed, viewModel.newTaskName, viewModel.openFolds) }
+      val list = state.groups?.let { toFocusList(it, state.completed, viewModel.newTaskName) }
       QuickAdd(viewModel, createName = list?.createName)
       // Pinned above the list, so many matches never push it out of view (requirements §7.1).
       list?.createName?.let { CreateRow(it, viewModel.newTaskPriority, onClick = viewModel::quickAdd) }
@@ -164,7 +164,6 @@ fun FocusContent(viewModel: FocusViewModel) {
       sorting?.let { task ->
         SortStrip(task, onSort = { p -> viewModel.sortTo(p)?.let(onMove) }, onClose = viewModel::stopSorting)
       }
-      list?.bars?.takeIf { it.isNotEmpty() }?.let { FoldBars(it, onToggle = viewModel::toggleFold) }
     }
 
     // Hidden while typing: the matches need the room, with the keyboard up.
@@ -185,16 +184,20 @@ fun FocusContent(viewModel: FocusViewModel) {
       onDismiss = viewModel::cancelSameName,
     )
   }
+  if (viewModel.holdSheetOpen) HoldSheet(viewModel)
 }
 
-/** The accent strip that tells this screen (tap = start) apart from the task list (tap = edit). */
+/**
+ * The accent strip that tells this screen (tap = start) apart from the task list (tap = edit).
+ * Its small stop button at the end opens the hold sheet (M-20).
+ */
 @Composable
-private fun ModeBanner() {
+private fun ModeBanner(onHold: () -> Unit) {
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .background(ShiodokiColors.Accent)
-      .padding(horizontal = 24.dp, vertical = 12.dp),
+      .padding(start = 24.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -204,7 +207,13 @@ private fun ModeBanner() {
       fontSize = 13.sp,
       fontWeight = FontWeight.Bold,
       color = ShiodokiColors.OnAccent,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
     )
+    IconButton(onClick = onHold) {
+      Icon(FocusIcons.Hold, contentDescription = stringResource(R.string.focus_hold), tint = ShiodokiColors.OnAccent)
+    }
   }
 }
 
@@ -462,63 +471,7 @@ private fun CategoryChips(selected: Priority, onSelect: (Priority) -> Unit) {
 private val CHIP_ORDER: List<Priority> = listOf(Priority.DEFAULT) + Priority.entries.filter { it != Priority.DEFAULT }
 
 /**
- * The folded categories pinned below the list (requirements §7.1, v0.37), with their counts. Pinned, not at the end
- * of the list, so the count stays in view with a long list. Opening one adds its group to the list (see [foldGroups]).
- * Side by side in one row, not stacked as on the desktop, so they take only 48dp from the list; the action ("Open to
- * sort", "Close") is the click label for TalkBack, since half a row has no room for it.
- */
-@Composable
-private fun FoldBars(bars: List<FoldBar>, onToggle: (Priority) -> Unit) = Column {
-  HorizontalDivider(color = ShiodokiColors.Outline)
-  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    bars.forEach { bar ->
-      val action = when {
-        bar.open -> R.string.fold_close
-        bar.priority == Priority.INBOX -> R.string.fold_open_to_sort
-        else -> R.string.fold_open
-      }
-      Row(
-        modifier = Modifier
-          .weight(1f)
-          .heightIn(min = 48.dp)
-          .clip(RoundedCornerShape(8.dp))
-          .clickable(role = Role.Button, onClickLabel = stringResource(action)) { onToggle(bar.priority) }
-          .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Box(Modifier.size(8.dp).background(bar.priority.color, RoundedCornerShape(2.dp)))
-        Text(
-          bar.priority.shortName,
-          fontSize = 11.sp,
-          fontWeight = FontWeight.Bold,
-          letterSpacing = 0.08.em,
-          color = ShiodokiColors.TextMuted,
-        )
-        Text(
-          bar.count.toString(),
-          fontFamily = MonoFamily,
-          fontSize = 11.sp,
-          fontWeight = FontWeight.Bold,
-          color = bar.priority.selectedText,
-          modifier = Modifier
-            .background(bar.priority.selectedFill, RoundedCornerShape(8.dp))
-            .padding(horizontal = 7.dp, vertical = 1.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        Icon(
-          if (bar.open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
-          contentDescription = null,
-          tint = ShiodokiColors.TextMuted,
-          modifier = Modifier.size(18.dp),
-        )
-      }
-    }
-  }
-}
-
-/**
- * "移す [NOW] [ROUTINE] …" for the INBOX task chosen with its sort button, pinned below the list like the fold bars
+ * "移す [NOW] [ROUTINE] …" for the INBOX task chosen with its sort button, pinned below the list
  * (requirements §7.1, v0.41). A chip moves the task to the end of that category and the next INBOX task is chosen, so
  * the strip stays for it; × closes the strip.
  */
@@ -614,8 +567,8 @@ private fun TaskList(
     list == null -> Box(modifier.fillMaxWidth(), Alignment.Center) {
       CircularProgressIndicator(color = ShiodokiColors.Accent)
     }
-    // Not with every task folded (the bars still have tasks), nor while searching (the create row stands in).
-    list.groups.isEmpty() && list.bars.isEmpty() && !list.searching -> Box(modifier.fillMaxWidth(), Alignment.Center) {
+    // Not while searching: the create row stands in.
+    list.groups.isEmpty() && !list.searching -> Box(modifier.fillMaxWidth(), Alignment.Center) {
       Text(stringResource(R.string.no_open_tasks), color = ShiodokiColors.TextMuted)
     }
     else -> GroupedTaskList(
@@ -635,8 +588,8 @@ private fun TaskList(
       spacing = 10.dp,
       headingGap = 12.dp,
       rowShape = RoundedCornerShape(16.dp),
-      // A task added with QuickAdd goes to the end of its category, which can be below the fold, and an opened fold
-      // joins the list at its usual place.
+      // A task added with QuickAdd goes to the end of its category, which can be out of view, and a category chip
+      // scrolls to its heading.
       reveal = reveal,
     ) { task ->
       SwipeToComplete(onComplete = { onComplete(task.id) }, modifier = Modifier) {
@@ -770,10 +723,14 @@ private object FocusIcons {
     "M12 17v4",
   )
   val History = strokeIcon("History", "M3.5 12a8.5 8.5 0 1 0 2.6-6.1", "M3.5 3.5v4.5H8", "M12 8v4.5l3 1.8")
+
   /** A tag: give the task a category. */
   val Sort = strokeIcon(
     "Sort",
     "M3 4v7.2a1 1 0 0 0 .3.7l8.8 8.8a1 1 0 0 0 1.4 0l7.2-7.2a1 1 0 0 0 0-1.4L11.9 3.3a1 1 0 0 0-.7-.3H4a1 1 0 0 0-1 1z",
     "M7.5 7.5h.01",
   )
+
+  /** A square in a circle: "stop for a while" (design canvas, hold button). */
+  val Hold = strokeIcon("Hold", "M12 2.5a9.5 9.5 0 1 0 0 19a9.5 9.5 0 1 0 0-19z", "M9.5 9.5h5v5h-5z")
 }
