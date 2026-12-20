@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import dev.kaorukajihara.shiodoki.model.Priority
 import dev.kaorukajihara.shiodoki.model.TaskDrop
 import dev.kaorukajihara.shiodoki.task
+import dev.kaorukajihara.shiodoki.ui.components.SwipeRevealHost
 import dev.kaorukajihara.shiodoki.ui.components.SwipeToComplete
 import dev.kaorukajihara.shiodoki.ui.shortName
 import org.junit.Assert.assertEquals
@@ -173,6 +175,22 @@ class GroupedTaskListTest {
     rule.mainClock.advanceTimeBy(2000)
     assertEquals(listOf("n1"), completed)
     assertEquals(1, drops.size)
+  }
+
+  @Test
+  fun `a tap outside the revealed button closes the row and does nothing else`() {
+    rule.setContent {
+      SwipeRevealHost { TestList(listOf(PriorityGroup(Priority.NOW, listOf(task("n1"), task("n2"))))) }
+    }
+    rule.onNodeWithText("n1").performTouchInput { swipeRight(startX = centerX, endX = right * 3, durationMillis = 300) }
+    rule.mainClock.advanceTimeBy(2000)
+    rule.onNodeWithText("n2").performClick()
+    rule.mainClock.advanceTimeBy(2000)
+    assertEquals(emptyList<String>(), clicks)
+    assertEquals(0, rule.onAllNodesWithContentDescription("Done").fetchSemanticsNodes().size)
+    rule.onNodeWithText("n2").performClick()
+    assertEquals(listOf("n2"), clicks)
+    assertEquals(emptyList<String>(), completed)
   }
 
   @Test

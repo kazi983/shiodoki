@@ -1,5 +1,6 @@
 package dev.kaorukajihara.shiodoki
 
+import dev.kaorukajihara.shiodoki.ui.components.SwipeRevealHost
 import android.content.Intent
 import android.os.Bundle
 import android.graphics.Color
@@ -37,7 +38,7 @@ class MainActivity : ComponentActivity() {
     if (savedInstanceState == null) takeOpenSettings(intent)
     setContent {
       ShiodokiTheme {
-        ShiodokiNavHost(container, openSettings, onSettingsOpened = { openSettings.value = false })
+        SwipeRevealHost { ShiodokiNavHost(container, openSettings, onSettingsOpened = { openSettings.value = false }) }
       }
     }
   }

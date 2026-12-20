@@ -1,5 +1,6 @@
 package dev.kaorukajihara.shiodoki.focus
 
+import dev.kaorukajihara.shiodoki.ui.components.SwipeRevealHost
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -49,17 +50,19 @@ class FocusActivity : ComponentActivity() {
     val container = (application as ShiodokiApp).container
     setContent {
       ShiodokiTheme {
-        FocusContent(
-          viewModel {
-            FocusViewModel(
-              repository = container.taskRepository,
-              desktopStateRepository = container.desktopStateRepository,
-              lastSelectedTaskId = container.localStore.lastSelectedTaskId,
-              holdScreen = controller::onHold,
-              startTask = controller::onTaskSelected,
-            )
-          },
-        )
+        SwipeRevealHost {
+          FocusContent(
+            viewModel {
+              FocusViewModel(
+                repository = container.taskRepository,
+                desktopStateRepository = container.desktopStateRepository,
+                lastSelectedTaskId = container.localStore.lastSelectedTaskId,
+                holdScreen = controller::onHold,
+                startTask = controller::onTaskSelected,
+              )
+            },
+          )
+        }
       }
     }
   }
