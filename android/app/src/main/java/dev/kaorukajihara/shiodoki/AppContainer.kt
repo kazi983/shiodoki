@@ -76,7 +76,8 @@ class AppContainer(context: Context) {
    * runs on the main thread like the broadcasts and UI events that drive it.
    */
   /** Debug builds always use the short test intervals, like desktop TASK_MODE=test (design §6.8). */
-  val focusConfig: FocusConfig = if (BuildConfig.DEBUG) FocusConfig.TEST else FocusConfig.DEFAULT
+  // Debug builds use the production timings too (design §6.8); TEST is for unit tests.
+  val focusConfig: FocusConfig = FocusConfig.DEFAULT
 
   val focusController: FocusController = run {
     val appContext = context.applicationContext
