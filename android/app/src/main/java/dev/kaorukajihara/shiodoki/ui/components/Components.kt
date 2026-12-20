@@ -2,6 +2,21 @@ package dev.kaorukajihara.shiodoki.ui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +42,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -132,59 +144,79 @@ fun MainBottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
 }
 
 /**
- * A swipe in either direction completes the task (design §5.3, §5.7). The row has to be dragged
- * all the way across, so a scroll that drifts sideways or a half-hearted swipe does not complete
- * anything (a fast fling still does: SwipeToDismissBox's velocity threshold is fixed); pair it
- * with [showWithUndo].
+ * A swipe in either direction reveals a complete button (design §5.3, §5.7); the task is completed only when that
+ * button is tapped, so a scroll that drifts sideways or a stray swipe never completes anything. Pair it with
+ * [showWithUndo].
  */
 @Composable
 fun SwipeToComplete(onComplete: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) =
   SwipeAction(Icons.Filled.Check, stringResource(R.string.complete), onComplete, modifier, content)
 
-/** Like [SwipeToComplete], for a completed task: a swipe makes it open again (design §5.5). */
+/** Like [SwipeToComplete], for a completed task: the revealed button makes it open again (design §5.5). */
 @Composable
 fun SwipeToReopen(onReopen: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) =
   SwipeAction(Icons.Filled.Refresh, stringResource(R.string.reopen), onReopen, modifier, content)
+
+private val ActionWidth = 88.dp
 
 @Composable
 private fun SwipeAction(
   icon: ImageVector,
   label: String,
-  onSwipe: () -> Unit,
+  onAction: () -> Unit,
   modifier: Modifier,
   content: @Composable () -> Unit,
 ) {
-  // Not rememberSwipeToDismissBoxState: it uses rememberSaveable, and a LazyColumn keeps saved state per key, so
-  // a task restored by undo would come back dismissed and SwipeToDismissBox would complete it again at once.
-  val state = remember {
-    SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, positionalThreshold = { totalDistance -> totalDistance })
+  // Not saveable on purpose: a LazyColumn keeps saved state per key, and a task restored by undo must come back
+  // closed.
+  val offset = remember { Animatable(0f) }
+  val scope = rememberCoroutineScope()
+  val widthPx = with(LocalDensity.current) { ActionWidth.toPx() }
+  fun settle(target: Float) {
+    scope.launch { offset.animateTo(target) }
   }
-  SwipeToDismissBox(
-    state = state,
-    modifier = modifier,
-    onDismiss = { onSwipe() },
-    backgroundContent = {
-      val direction = state.dismissDirection
-      // Nothing behind a settled row, so its rounded corners stay clean.
-      if (direction != SwipeToDismissBoxValue.Settled) {
-        Box(
-          Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp))
-            .background(ShiodokiColors.Accent)
-            .padding(horizontal = 20.dp),
-          contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {
-            Alignment.CenterStart
-          } else {
-            Alignment.CenterEnd
+  Box(modifier.height(IntrinsicSize.Min)) {
+    val value = offset.value
+    // Nothing behind a closed row, so its rounded corners stay clean.
+    if (value != 0f) {
+      Box(
+        Modifier
+          .fillMaxHeight()
+          .width(ActionWidth)
+          .align(if (value > 0f) Alignment.CenterStart else Alignment.CenterEnd)
+          .clip(RoundedCornerShape(12.dp))
+          .background(ShiodokiColors.Accent)
+          .clickable(onClickLabel = label) {
+            settle(0f)
+            onAction()
           },
-        ) {
-          Icon(icon, contentDescription = label, tint = ShiodokiColors.OnAccent)
-        }
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(icon, contentDescription = label, tint = ShiodokiColors.OnAccent)
       }
-    },
-  ) {
-    content()
+    }
+    Box(
+      Modifier
+        .offset { IntOffset(offset.value.roundToInt(), 0) }
+        .draggable(
+          orientation = Orientation.Horizontal,
+          state = rememberDraggableState { delta ->
+            scope.launch { offset.snapTo((offset.value + delta).coerceIn(-widthPx, widthPx)) }
+          },
+          onDragStopped = { velocity ->
+            val v = offset.value
+            settle(
+              when {
+                v > widthPx / 2 || (v > 0f && velocity > 1000f) -> widthPx
+                v < -widthPx / 2 || (v < 0f && velocity < -1000f) -> -widthPx
+                else -> 0f
+              },
+            )
+          },
+        ),
+    ) {
+      content()
+    }
   }
 }
 

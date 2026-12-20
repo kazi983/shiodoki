@@ -41,12 +41,14 @@
 | いつでも ANYTIME           | Anytime                      |                                                                                                                                                         |      |
 | いつか SOMEDAY             | Someday                      |                                                                                                                                                         |      |
 | 休憩 BREAK                 | Break                        | 2026-10-20 追加                                                                                                                                         | ✅   |
+| 未分類 INBOX               | Inbox                        | 2026-11-28 追加。新しいタスクの初期値。画面に出すキーは日英とも `INBOX`                                                                                 |      |
 | 完了 / 完了済み            | Done / Completed             | 操作は `Mark as done`、状態・一覧は `Completed`                                                                                                         |      |
 | 未完了                     | Open                         | `3 open · 5 completed`。操作「未完了に戻す」は `Reopen`                                                                                                 |      |
 | メモ                       | Note                         | `Memo` は和製英語寄りのため `Note`                                                                                                                      |      |
 | 前回の続き                 | Continue last task           |                                                                                                                                                         | ✅   |
 | 離席時刻                   | Leave at                     | 席を立つ時刻。UI は動詞句 `Leave at 23:30`。名詞 `leave time` は休暇と読まれるので避ける                                                                | ✅   |
 | 離席スケジュール           | Leave schedule               |                                                                                                                                                         |      |
+| 超過                       | Overtime                     | 作業ストップの時刻を過ぎてからの作業時間。同じタスクの時間として数え、今日の集計では別に出す                                                            |      |
 | 作業ストップ               | Wrap up                      | 離席時刻の N 分前、作業がブロックされる時刻（コードの `stopAt`）。離席時刻（`leaveAt`）とは別の時刻                                                     | ✅   |
 | 次の予定                   | Next plan                    | 外出・就寝も含むので `appointment` は避ける。時刻のラベルには使わず「離席時刻」とする                                                                   | ✅   |
 | 何分前に止めるか           | Stop how many minutes before | 画面は `Leave at [23:00] wrap up [5 min before]`、トレイは `Wrap up ▸ When I leave`                                                                     |      |
@@ -100,48 +102,52 @@
 
 ## 3. 共通 UI 用語
 
-| 日本語                     | English 案                 | 補足                                                          | 確認 |
-| -------------------------- | -------------------------- | ------------------------------------------------------------- | ---- |
-| ログイン / ログアウト      | Sign in / Sign out         | Google のボタン表記 `Sign in with Google` に合わせる          |      |
-| Google でログイン          | Sign in with Google        |                                                               |      |
-| 終了（アプリ）             | Quit                       | デスクトップアプリの慣習                                      |      |
-| 再起動                     | Restart                    |                                                               |      |
-| 前面に表示                 | Bring to front             | 多重起動時のダイアログ                                        |      |
-| アップデート / 更新する    | Update                     | 新しいバージョンの確認ダイアログ（Windows のみ）              |      |
-| 変更点を見る               | See what's new             | GitHub の Release ページをブラウザで開く                      |      |
-| キャンセル                 | Cancel                     |                                                               |      |
-| 追加 / タスクを追加        | Add / Add task             |                                                               |      |
-| 新しいタスク               | New task                   |                                                               |      |
-| 変更を保存                 | Save changes               |                                                               |      |
-| 削除                       | Delete                     |                                                               |      |
-| 編集                       | Edit                       |                                                               |      |
-| 戻る                       | Back                       |                                                               |      |
-| 閉じる                     | Close                      |                                                               |      |
-| 開始 / はじめる            | Start                      |                                                               |      |
-| 選び直す                   | Choose again               | Android フォーカス画面の開始の確認                            |      |
-| 元に戻す                   | Undo                       | スナックバー                                                  |      |
-| 完了しました               | Task completed             | スナックバー                                                  |      |
-| X → Y に移動しました       | Moved X → Y                | スナックバー。ドラッグで分類を変えたとき（X・Y は分類のキー） |      |
-| 検索                       | Search                     | `Search tasks`                                                |      |
-| 作成日                     | Created                    |                                                               |      |
-| 時間                       | Time                       | 一覧の列見出し                                                |      |
-| 設定                       | Settings                   |                                                               |      |
-| アカウント                 | Account                    |                                                               |      |
-| ホーム                     | Home                       |                                                               |      |
-| 言語                       | Language                   | 言語設定（新規）                                              |      |
-| OS の設定に従う            | System default             | 言語設定の選択肢（新規）                                      |      |
-| 読み込み中                 | Loading                    |                                                               |      |
-| エラー                     | Error                      |                                                               |      |
-| 保存できませんでした       | Couldn't save              |                                                               |      |
-| 未保存の変更               | Unsaved changes            | タスク管理画面の自動保存の状態表示                            |      |
-| 保存済み                   | Saved                      | 同上                                                          |      |
-| 見つかりませんでした       | No matches                 | 検索結果が 0 件                                               |      |
-| 必要な権限                 | Required permissions       | Android                                                       |      |
-| 許可済み / 設定する        | Granted / Grant            | Android の権限行                                              |      |
-| 他のアプリの上に重ねて表示 | Display over other apps    | Android 公式の英語表記に合わせる                              |      |
-| 通知                       | Notifications              |                                                               |      |
-| 電池の最適化の対象外       | Unrestricted battery usage | Android 公式の英語表記に合わせる                              |      |
-| 休止状態にする             | Put to sleep               | 離席時の案内文                                                |      |
+| 日本語                     | English 案                 | 補足                                                                | 確認 |
+| -------------------------- | -------------------------- | ------------------------------------------------------------------- | ---- |
+| ログイン / ログアウト      | Sign in / Sign out         | Google のボタン表記 `Sign in with Google` に合わせる                |      |
+| Google でログイン          | Sign in with Google        |                                                                     |      |
+| 終了（アプリ）             | Quit                       | デスクトップアプリの慣習                                            |      |
+| 再起動                     | Restart                    |                                                                     |      |
+| 前面に表示                 | Bring to front             | 多重起動時のダイアログ                                              |      |
+| アップデート / 更新する    | Update                     | 新しいバージョンの確認ダイアログ（Windows のみ）                    |      |
+| 変更点を見る               | See what's new             | GitHub の Release ページをブラウザで開く                            |      |
+| キャンセル                 | Cancel                     |                                                                     |      |
+| 追加 / タスクを追加        | Add / Add task             |                                                                     |      |
+| 作成 / タスクを作成        | Create / Create task       | タスク選択画面と Android の検索または作成。管理画面は「追加」       |      |
+| 新しいタスク               | New task                   |                                                                     |      |
+| 変更を保存                 | Save changes               |                                                                     |      |
+| 削除                       | Delete                     |                                                                     |      |
+| 編集                       | Edit                       |                                                                     |      |
+| 戻る                       | Back                       |                                                                     |      |
+| 閉じる                     | Close                      |                                                                     |      |
+| 開く                       | Open                       | タスク選択画面の ROUTINE の折りたたみ（INBOX は「開いて仕分ける」） |      |
+| 開始 / はじめる            | Start                      |                                                                     |      |
+| 選び直す                   | Choose again               | Android フォーカス画面の開始の確認                                  |      |
+| 元に戻す                   | Undo                       | スナックバー                                                        |      |
+| 完了しました               | Task completed             | スナックバー                                                        |      |
+| X → Y に移動しました       | Moved X → Y                | スナックバー。ドラッグで分類を変えたとき（X・Y は分類のキー）       |      |
+| 移す                       | Move to                    | INBOX のタスクを分類チップで仕分ける（タスク選択画面、Android）     |      |
+| 仕分ける / 仕分けをやめる  | Sort / Stop sorting        | Android フォーカス画面の INBOX の行のボタンと、仕分けの帯を閉じる   |      |
+| 検索                       | Search                     | `Search tasks`                                                      |      |
+| 作成日                     | Created                    |                                                                     |      |
+| 時間                       | Time                       | 一覧の列見出し                                                      |      |
+| 設定                       | Settings                   |                                                                     |      |
+| アカウント                 | Account                    |                                                                     |      |
+| ホーム                     | Home                       |                                                                     |      |
+| 言語                       | Language                   | 言語設定（新規）                                                    |      |
+| OS の設定に従う            | System default             | 言語設定の選択肢（新規）                                            |      |
+| 読み込み中                 | Loading                    |                                                                     |      |
+| エラー                     | Error                      |                                                                     |      |
+| 保存できませんでした       | Couldn't save              |                                                                     |      |
+| 未保存の変更               | Unsaved changes            | タスク管理画面の自動保存の状態表示                                  |      |
+| 保存済み                   | Saved                      | 同上                                                                |      |
+| 見つかりませんでした       | No matches                 | 検索結果が 0 件                                                     |      |
+| 必要な権限                 | Required permissions       | Android                                                             |      |
+| 許可済み / 設定する        | Granted / Grant            | Android の権限行                                                    |      |
+| 他のアプリの上に重ねて表示 | Display over other apps    | Android 公式の英語表記に合わせる                                    |      |
+| 通知                       | Notifications              |                                                                     |      |
+| 電池の最適化の対象外       | Unrestricted battery usage | Android 公式の英語表記に合わせる                                    |      |
+| 休止状態にする             | Put to sleep               | 離席時の案内文                                                      |      |
 
 ---
 

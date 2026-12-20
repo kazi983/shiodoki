@@ -35,6 +35,15 @@ export function PlusIcon() {
   );
 }
 
+/** Points up; rotated by CSS where it shows an open state. */
+export function ChevronUpIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" {...stroke} aria-hidden>
+      <path d="M6 15l6-6 6 6" />
+    </svg>
+  );
+}
+
 export function SnoozeIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" {...stroke} aria-hidden>

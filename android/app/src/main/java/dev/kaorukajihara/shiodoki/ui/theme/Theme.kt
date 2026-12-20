@@ -54,6 +54,7 @@ val Priority.color: Color
     Priority.ANYTIME -> Color(0xFF4FD1A5)
     Priority.SOMEDAY -> Color(0xFF8B93A7)
     Priority.BREAK -> Color(0xFFC08CFF)
+    Priority.INBOX -> Color(0xFFD6DBE4)
   }
 
 /** Fill of a selected priority button: the priority color faintly over the background. */

@@ -8,6 +8,8 @@ import {
   isPriority,
   normalizeTaskInput,
   reorderPatches,
+  SORT_ORDER_STEP,
+  type Priority,
   type Task,
   type TaskDrop,
   type TaskInput,
@@ -31,6 +33,14 @@ export class TaskService {
   async listIncomplete(): Promise<Task[]> {
     const tasks = await this.repo.listTasks();
     return tasks.filter((t) => !t.deleted && !t.completed).sort(compareTasks);
+  }
+
+  /** Completed tasks, newest completion first: the picker searches them too (requirements §7.1). */
+  async listCompleted(): Promise<Task[]> {
+    const tasks = await this.repo.listTasks();
+    return tasks
+      .filter((t) => !t.deleted && t.completed)
+      .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
   }
 
   async listAll(): Promise<Task[]> {
@@ -105,15 +115,41 @@ export class TaskService {
     return true;
   }
 
+  /**
+   * Move every open task of `from` to the end of `to`, keeping their order. Completed tasks stay. Returns how many
+   * moved. Used once by the tray item that moves NOW to INBOX (requirements v0.35).
+   */
+  async moveAll(from: Priority, to: Priority): Promise<number> {
+    const tasks = await this.repo.listTasks();
+    const moving = tasks.filter((t) => !t.deleted && !t.completed && t.priority === from).sort(compareTasks);
+    if (moving.length === 0 || from === to) return 0;
+    const start = endSortOrder(tasks, to, this.now());
+    for (const [i, task] of moving.entries()) {
+      await this.repo.updateTask(task.id, { priority: to, sortOrder: start + i * SORT_ORDER_STEP });
+    }
+    this.onChanged();
+    return moving.length;
+  }
+
   async complete(id: string): Promise<void> {
     await this.get(id);
     await this.repo.updateTask(id, { completed: true, completedAt: this.now().toISOString() });
     this.onChanged();
   }
 
-  async reopen(id: string): Promise<void> {
+  /**
+   * Back to the open tasks. With `priority` the task also moves to the end of it, in the same write, so it never
+   * stays reopened in its old category when the move fails (requirements §7.1).
+   */
+  async reopen(id: string, priority?: Priority): Promise<void> {
     await this.get(id);
-    await this.repo.updateTask(id, { completed: false, completedAt: null });
+    const patch: TaskPatch = { completed: false, completedAt: null };
+    if (priority !== undefined) {
+      if (!isPriority(priority)) throw new Error(t().validation.invalidPriority);
+      patch.priority = priority;
+      patch.sortOrder = endSortOrder(await this.repo.listTasks(), priority, this.now(), id);
+    }
+    await this.repo.updateTask(id, patch);
     this.onChanged();
   }
 
@@ -129,9 +165,10 @@ export class TaskService {
     this.onChanged();
   }
 
-  /** Time worked per task since the start of the work day. */
-  async todaySummary(): Promise<DaySummary> {
-    return summarizeSessions(await this.repo.listSessionsSince(startOfWorkDay(this.now())));
+  /** Time worked per task since the start of the work day; `running` adds a session not recorded yet. */
+  async todaySummary(running: SessionRecord | null = null): Promise<DaySummary> {
+    const sessions = await this.repo.listSessionsSince(startOfWorkDay(this.now()));
+    return summarizeSessions(running ? [...sessions, running] : sessions);
   }
 
   async getPreferences(): Promise<Preferences> {

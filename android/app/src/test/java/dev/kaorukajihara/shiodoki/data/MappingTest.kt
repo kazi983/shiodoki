@@ -194,6 +194,15 @@ class MappingTest {
     assertEquals(created.toInstant(), task.createdAt)
   }
 
+  /** Before INBOX existed on Android it was read as SOMEDAY, and a drag wrote SOMEDAY for real. */
+  @Test
+  fun `docToTask reads INBOX and ROUTINE written by the desktop`() {
+    for (priority in listOf(Priority.INBOX, Priority.ROUTINE)) {
+      val task = docToTask("t1", mapOf("name" to "a", "priority" to priority.name), cipher = plain, now = now.toInstant())
+      assertEquals(priority, task.priority)
+    }
+  }
+
   @Test
   fun `docToTask falls back to defaults for unexpected values`() {
     val fallback = Instant.parse("2026-10-06T00:00:00Z")

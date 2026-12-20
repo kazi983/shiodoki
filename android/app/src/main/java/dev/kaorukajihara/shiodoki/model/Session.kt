@@ -8,6 +8,9 @@ enum class EndReason(val value: String) {
   SCREEN_OFF("screen_off"),
   INTERVAL("interval"),
   APP_EXIT("app_exit"),
+
+  /** Ended by tapping the ongoing notification to choose again, like the desktop overlay click. */
+  COMPLETED("completed"),
 }
 
 /** A session ready to be written as `sessions/{id}` (design §4.4). The device name is added when writing. */

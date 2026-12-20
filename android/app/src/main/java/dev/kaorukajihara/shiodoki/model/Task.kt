@@ -14,10 +14,13 @@ enum class Priority {
   ANYTIME,
   SOMEDAY,
   BREAK,
+
+  /** Unsorted: where new tasks start, to be sorted into another category later (requirements v0.35). */
+  INBOX,
   ;
 
   companion object {
-    val DEFAULT = NOW
+    val DEFAULT = INBOX
 
     fun fromValue(value: Any?): Priority? = entries.firstOrNull { it.name == value }
   }

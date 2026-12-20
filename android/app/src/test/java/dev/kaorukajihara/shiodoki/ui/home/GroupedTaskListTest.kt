@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,7 +19,9 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -52,14 +55,14 @@ class GroupedTaskListTest {
   private fun show(groups: List<PriorityGroup>) = rule.setContent { TestList(groups) }
 
   @Composable
-  private fun TestList(groups: List<PriorityGroup>, revealTaskId: String? = null) {
+  private fun TestList(groups: List<PriorityGroup>, revealTaskId: String? = null, revealAtTop: Boolean = false) {
     Box(Modifier.height(500.dp).fillMaxWidth().testTag(LIST)) {
       GroupedTaskList(
         groups,
         onMove = { drops += it; true },
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(0.dp),
-        revealTaskId = revealTaskId,
+        reveal = remember(revealTaskId, revealAtTop) { revealTaskId?.let { ListReveal(it, revealAtTop) } },
       ) { task ->
         SwipeToComplete(onComplete = { completed += task.id }, modifier = Modifier) {
           TaskRow(task, detail = "", onClick = { clicks += task.id })
@@ -135,7 +138,7 @@ class GroupedTaskListTest {
     rule.onNodeWithText("t40").assertIsDisplayed()
     release("t01")
     // Below the last row there are only the empty headings, so it lands under the last one.
-    assertEquals(TaskDrop("t01", Priority.BREAK, listOf("t01")), drops.single())
+    assertEquals(TaskDrop("t01", Priority.INBOX, listOf("t01")), drops.single())
   }
 
   @Test
@@ -150,9 +153,13 @@ class GroupedTaskListTest {
   }
 
   @Test
-  fun `a swipe still completes, and a dragged row is not swiped`() {
+  fun `a swipe only reveals the complete button, and a dragged row is not swiped`() {
     show(listOf(PriorityGroup(Priority.NOW, listOf(task("n1"), task("n2"), task("n3")))))
     rule.onNodeWithText("n1").performTouchInput { swipeRight(startX = centerX, endX = right * 3, durationMillis = 300) }
+    rule.mainClock.advanceTimeBy(2000)
+    assertEquals(emptyList<String>(), completed)
+    // English is the fallback locale under Robolectric.
+    rule.onNodeWithContentDescription("Done").performClick()
     rule.mainClock.advanceTimeBy(2000)
     rule.onNodeWithText("n2").performTouchInput {
       down(center)
@@ -190,6 +197,10 @@ class GroupedTaskListTest {
     return with(rule.density) { ((bounds.top + bounds.bottom) / 2).toDp().value }
   }
 
+  /** The top of the node, in dp. */
+  private fun topOf(matcher: SemanticsMatcher): Float =
+    with(rule.density) { rule.onNode(matcher).fetchSemanticsNode().boundsInRoot.top.toDp().value }
+
   /** The vertical middle of [name]'s row. */
   private fun middleOf(name: String) = middleOf(hasText(name))
 
@@ -221,6 +232,35 @@ class GroupedTaskListTest {
     revealTaskId = "t07"
     rule.mainClock.advanceTimeBy(3000)
     assertEquals(listMiddle(), middleOf("t07"), 2f)
+  }
+
+  /** The focus screen reveals the heading of a fold just opened (design §5.7). */
+  @Test
+  fun `a heading key is scrolled to the middle like a task`() {
+    val tasks = manyTasks()
+    val groups = listOf(PriorityGroup(Priority.NOW, tasks.take(20)), PriorityGroup(Priority.SOONER, tasks.drop(20)))
+    var revealKey by mutableStateOf<String?>(null)
+    rule.setContent { TestList(groups, revealKey) }
+    revealKey = "heading:SOONER"
+    rule.mainClock.advanceTimeBy(3000)
+    rule.onNodeWithText("t01").assertDoesNotExist()
+    // The centered item includes the 16dp gap above the heading, so its text sits half of that below the middle.
+    assertEquals(listMiddle() + 8f, middleOf(Priority.SOONER.shortName), 2f)
+  }
+
+  /** The focus screen's category chips (requirements §7.1, v0.41). */
+  @Test
+  fun `a heading can be scrolled to the top`() {
+    val tasks = manyTasks()
+    val groups = listOf(PriorityGroup(Priority.NOW, tasks.take(20)), PriorityGroup(Priority.SOONER, tasks.drop(20)))
+    var revealKey by mutableStateOf<String?>(null)
+    rule.setContent { TestList(groups, revealKey, revealAtTop = true) }
+    revealKey = "heading:SOONER"
+    rule.mainClock.advanceTimeBy(3000)
+    rule.onNodeWithText("t20").assertDoesNotExist()
+    rule.onNodeWithText("t21").assertIsDisplayed()
+    // The heading's item starts with the 16dp gap above it.
+    assertEquals(topOf(hasTestTag(LIST)) + 16f, topOf(hasText(Priority.SOONER.shortName)), 2f)
   }
 
   @Test

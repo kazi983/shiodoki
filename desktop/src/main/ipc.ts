@@ -4,7 +4,7 @@ import { app, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 
 import { getLocale, t } from "@shared/i18n";
 import { IPC, type GuidePage, type StartSessionRequest } from "@shared/ipc";
 import type { SecretKind } from "@shared/passphrase";
-import type { TaskDrop, TaskInput } from "@shared/task";
+import type { Priority, TaskDrop, TaskInput } from "@shared/task";
 import type { AppController } from "./appController";
 import type { TaskService } from "./taskService";
 import type { WindowManager } from "./windowManager";
@@ -51,7 +51,7 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC.tasksUpdate, (_e, id: string, patch: Partial<TaskInput>) => tasks.update(id, patch));
   ipcMain.handle(IPC.tasksMove, (_e, drop: TaskDrop, keepPosition: boolean) => tasks.move(drop, keepPosition));
   ipcMain.handle(IPC.tasksComplete, (_e, id: string) => tasks.complete(id));
-  ipcMain.handle(IPC.tasksReopen, (_e, id: string) => tasks.reopen(id));
+  ipcMain.handle(IPC.tasksReopen, (_e, id: string, priority?: Priority) => tasks.reopen(id, priority));
   ipcMain.handle(IPC.tasksRemove, (_e, id: string) => tasks.remove(id));
 
   ipcMain.handle(IPC.navOpenPicker, () => controller.backToPicker());
@@ -115,6 +115,21 @@ export function registerIpcHandlers(
     const parent = parentOf(e);
     const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
     return result.response === 0;
+  });
+
+  ipcMain.handle(IPC.dialogChoose, async (e, title: string, message: string, buttons: string[]) => {
+    const options = {
+      type: "question" as const,
+      buttons: [...buttons, t().common.cancel],
+      defaultId: 0,
+      cancelId: buttons.length,
+      noLink: true,
+      title,
+      message,
+    };
+    const parent = parentOf(e);
+    const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+    return result.response === buttons.length ? -1 : result.response;
   });
 
   ipcMain.handle(IPC.dialogAlert, async (e, title: string, message: string) => {

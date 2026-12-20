@@ -444,6 +444,201 @@ textarea.field {
   flex: 1;
 }
 
+/* The category of the next added task (requirements §5.5); the pressed chip is filled with its color. */
+.category-chips,
+.sort-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.category-chips {
+  margin-top: -8px;
+}
+
+.category-chip {
+  min-block-size: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chip);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.category-chip[aria-pressed="true"],
+.category-chip.chosen {
+  border-color: var(--chip);
+  background: var(--chip);
+  color: var(--bg);
+}
+
+@media (hover: hover) {
+  .category-chip:not([aria-pressed="true"]):hover {
+    background: var(--hover);
+  }
+}
+
+.category-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The create row pinned above the list while searching (requirements §7.1). */
+.create-row {
+  border: 1px dashed var(--border);
+}
+
+.create-row > svg {
+  flex: none;
+  color: var(--sub);
+}
+
+/* The row's text and the chosen category chip, centered as flex items (vertical-align on text sits off center). */
+.create-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.create-text > .ellipsis {
+  min-width: 0;
+}
+
+.create-text > .category-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+  cursor: inherit;
+}
+
+/* The main list and the INBOX and ROUTINE bars below it share the space between the input and the buttons. */
+.task-lists {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* INBOX and ROUTINE stay below the list so their counts are always visible (requirements §7.1).
+   40% each, so the main list keeps some room with both open. */
+.fold {
+  flex: none;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.fold[open] {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.fold::details-content {
+  display: contents;
+}
+
+/* display: contents has no box, so the content-visibility that hides closed details does not apply. */
+.fold:not([open])::details-content {
+  display: none;
+}
+
+.fold > summary,
+.fold-heading {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--sub);
+  cursor: pointer;
+}
+
+.fold > summary .jp {
+  margin-left: 4px;
+  letter-spacing: 0.04em;
+}
+
+.fold-count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--chip, #d6dbe4);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.fold-hint {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.fold-hint svg {
+  rotate: 0deg;
+}
+
+.fold[open] .fold-hint svg {
+  rotate: 180deg;
+}
+
+.fold-list {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fold-list:focus {
+  outline: none;
+}
+
+.fold-list:focus-visible .task-option[aria-selected="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Completed matches while searching (requirements §7.1): always open, with a heading instead of a summary. */
+.fold.completed {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.fold-heading {
+  margin: 0;
+  cursor: default;
+}
+
+/* Dimmed with the secondary text color, not opacity, so the names keep their contrast. */
+.completed-option {
+  color: var(--sub);
+}
+
+.sort-chips {
+  padding: 8px 12px 4px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
 .task-list {
   flex: 1;
   min-height: 0;
@@ -522,6 +717,11 @@ textarea.field {
 .task-option .task-name {
   flex: 1;
   min-width: 0;
+}
+
+.task-name .category-chip {
+  margin-left: 5px;
+  padding: 2px 5px;
 }
 
 .task-time {
@@ -1192,7 +1392,7 @@ html:has(.overlay-root) body {
 
 .today-row {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) 64px;
+  grid-template-columns: 200px minmax(0, 1fr) 96px;
   gap: 14px;
   align-items: center;
   font-size: 13px;
@@ -1213,11 +1413,23 @@ html:has(.overlay-root) body {
   background: var(--accent);
 }
 
+/* Overtime: the part of the bar past the stop time, and its minutes under the total. */
+.today-bar span.overtime {
+  background: var(--warn);
+}
+
 .today-time {
+  display: flex;
+  flex-direction: column;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--sub);
   text-align: right;
+}
+
+.today-overtime,
+.block-stat.overtime .mono {
+  color: var(--warn-text);
 }
 
 .today-empty {

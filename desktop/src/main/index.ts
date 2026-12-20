@@ -333,6 +333,38 @@ async function offerMigration(bridge: DataBridge, repo: FirestoreTaskRepository)
   }
 }
 
+/**
+ * Tray "Move all NOW tasks to INBOX": NOW became "do today" in v0.35, so the NOW tasks from before are unsorted.
+ * Asks first. One-time: remove it (and its tray item and texts) in the next release.
+ */
+async function moveNowToInbox(tasks: TaskService, windows: WindowManager): Promise<void> {
+  const { common, dialogs } = t();
+  try {
+    const count = (await tasks.listIncomplete()).filter((task) => task.priority === "NOW").length;
+    if (count === 0) {
+      await showMessageBox(windows, { type: "info", title: dialogs.moveNowTitle, message: dialogs.moveNowNone });
+      return;
+    }
+    const { response } = await showMessageBox(windows, {
+      type: "question",
+      buttons: [dialogs.moveNowButton, common.cancel],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      title: dialogs.moveNowTitle,
+      message: dialogs.moveNowConfirm(count),
+      detail: dialogs.moveNowDetail,
+    });
+    if (response === 0) await tasks.moveAll("NOW", "INBOX");
+  } catch (error) {
+    await showMessageBox(windows, {
+      type: "error",
+      title: dialogs.moveNowTitle,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 /** A native dialog above the app's always-on-top windows: parented to a visible one if any. */
 function showMessageBox(windows: WindowManager, options: Electron.MessageBoxOptions) {
   const parent = windows.dialogParent();
@@ -476,6 +508,7 @@ function wire(repo: TaskRepository, syncInfo: () => SyncInfo, { firebase, signIn
     {
       openPicker: () => void controller.openPicker(),
       openManagement: () => controller.openManagement(),
+      moveNowToInbox: () => void moveNowToInbox(tasks, wm),
       restart: () => void controller.restart(),
       exit: () => void controller.exit(),
       logout: firebase ? () => void firebase.logout() : undefined,

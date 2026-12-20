@@ -208,11 +208,11 @@ private fun Field(label: String, content: @Composable () -> Unit) {
   }
 }
 
-/** Two rows of three equal buttons; the selected one takes its priority color. */
+/** Rows of four buttons (4 + 3 for the seven priorities); the selected one takes its priority color. */
 @Composable
 private fun PrioritySelector(selected: Priority, onSelect: (Priority) -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Priority.entries.chunked(3).forEach { row ->
+    Priority.entries.chunked(4).forEach { row ->
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         row.forEach { p -> PriorityButton(p, isSelected = p == selected, onSelect = onSelect) }
       }

@@ -21,6 +21,10 @@ export const ja = {
     newTask: "新しいタスク",
     newTaskPlaceholder: "新しいタスクを入力して Enter",
     sessions: "セッション",
+    /** Asked before creating a task that has the name of a completed one (requirements §7.1). */
+    sameNameTitle: "完了済みの同じ名前のタスク",
+    sameNameMessage: (name: string) => `${name} は完了済みにあります。未完了に戻しますか、新しく作成しますか？`,
+    createNew: "新しく作成",
   },
   priority: {
     NOW: "今すぐ",
@@ -29,6 +33,7 @@ export const ja = {
     ANYTIME: "いつでも",
     SOMEDAY: "いつか",
     BREAK: "休憩",
+    INBOX: "未分類",
   },
   units: {
     minutes: (n: number) => `${n}分`,
@@ -83,8 +88,24 @@ export const ja = {
     stopTimeTitle: "作業ストップの時刻",
     workUntil: <T>(time: T): (string | T)[] => [time, " に作業ストップ"],
     enterTime: "時刻を入力",
-    addTask: "タスクを追加",
-    empty: "タスクがありません。上の入力欄から追加してください。",
+    /** The input searches the list and creates a task (requirements §7.1). */
+    searchPlaceholder: "検索 / Shift+Enter で作成",
+    searchLabel: "タスクを検索または作成",
+    /** The pinned row above the list; `category` is the chosen category with its dot. */
+    createRow: <T>(name: string, category: T): (string | T)[] => [`「${name}」を `, category, " に作成"],
+    createTask: "タスクを作成",
+    /** The category chips next to the input; Alt+1..7 picks one. */
+    addCategory: "作成する分類",
+    categoryChipTitle: (label: string, key: number) => `${label}（Alt+${key}）`,
+    /** The INBOX and ROUTINE bars below the list. INBOX opens to be sorted, ROUTINE just opens. */
+    inboxOpen: "開いて仕分ける",
+    foldOpen: "開く",
+    foldClose: "閉じる",
+    foldTasks: (category: string) => `${category} のタスク`,
+    /** Before the chips that move the selected INBOX task. */
+    sortTo: "移す",
+    sortChipLabel: (name: string, category: string) => `${name} を ${category} に移す`,
+    empty: "タスクがありません。上の入力欄から作成してください。",
     start: (interval: string) => `${interval}はじめる`,
     snooze: <T>(delay: string, kbd: T): (string | T)[] => [`${delay}後に `, kbd],
     notSelectedTitle: "未選択",
@@ -93,6 +114,15 @@ export const ja = {
     startConfirm: (name: string) => `${name} を開始しますか？`,
     completeTitle: "完了",
     completeConfirm: (name: string) => `${name} を完了にしますか？`,
+    /** The completed matches below the bars while searching (requirements §7.1). */
+    completedSection: "完了済み",
+    completedTasks: "完了済みのタスク",
+    /** When more completed tasks match than are shown. */
+    completedMore: (shown: number) => `新しい ${shown} 件 · 続きはタスク管理で`,
+    completedOn: (date: string) => `${date} 完了`,
+    reopenAndStart: "未完了に戻して開始",
+    reopenStartConfirm: (name: string, category: string) =>
+      `${name} は完了済みです。${category} に戻して開始しますか？`,
   },
   management: {
     back: "Quick Start に戻る",
@@ -140,6 +170,11 @@ export const ja = {
     completeAndPick: "完了して次を選ぶ",
     tabAria: (minutes: number) => `残り${minutes}分。クリックでセッションを完了`,
     tabTitle: "セッションを完了してタスクを選ぶ",
+    overtime: <T>(elapsed: T, stopTime: string | null): (string | T)[] =>
+      stopTime ? ["超過 ", elapsed, ` · ${stopTime} に作業ストップ`] : ["超過 ", elapsed],
+    finishOvertime: "作業を終える",
+    overtimeTabAria: (minutes: number) => `超過${minutes}分。クリックで作業を終える`,
+    overtimeTabTitle: "超過中の作業を終えて記録する",
   },
   leave: {
     stopAt: (time: string) => `${time} に作業ストップ`,
@@ -154,9 +189,12 @@ export const ja = {
     blockTitle: "離席時刻です",
     blockSub: "PC を休止状態にして、次の予定へ向かいましょう",
     todayTotal: "今日の作業時間",
+    todayOvertime: "うち超過",
     todayByTask: "今日のタスク別時間",
+    taskOvertime: (time: string) => `超過 ${time}`,
     todayEmpty: "今日の記録はまだありません",
     allRecorded: "今日のセッションはすべて記録済みです",
+    overtimeRunning: "超過中の作業も数えています。PC を休止状態にすると記録されます",
     closeBlock: "閉じる（5 分後にまた表示されます）",
   },
   login: {
@@ -250,6 +288,8 @@ export const ja = {
     bufferOption: (minutes: number) => (minutes === 0 ? "直前まで" : `${minutes}分前`),
     signInToSync: "Google でログインして同期…",
     encryption: "暗号化…",
+    /** One-time item for v0.35; removed in the next release. */
+    moveNowToInbox: "NOW をすべて INBOX に移す…",
     /** Both languages, so the menu can be found whichever language is shown. */
     language: "言語 / Language",
     /** The app's clock differs from the OS (old time zone data in Electron); minutes is app minus OS. */
@@ -273,6 +313,12 @@ export const ja = {
     migrateConfirm: (count: number) => `この PC のタスク ${count} 件を Firebase にコピーしますか？`,
     migrateDetail: (source: string) => `読み込み元: ${source}\n累計時間もそのまま引き継ぎます。`,
     migrateFailed: (reason: string) => `タスクをコピーできませんでした: ${reason}`,
+    moveNowTitle: "NOW を INBOX に移す",
+    moveNowConfirm: (count: number) => `未完了の NOW のタスク ${count} 件を INBOX に移しますか？`,
+    moveNowDetail:
+      "NOW は「今日やる」ものになりました。移したあと、今日やるものだけ NOW に戻してください。完了済みのタスクは動かしません。",
+    moveNowButton: "INBOX に移す",
+    moveNowNone: "NOW に未完了のタスクはありません。",
     alreadyRunning: "Shiodoki はすでに起動しています。",
     bringToFront: "前面に表示",
   },

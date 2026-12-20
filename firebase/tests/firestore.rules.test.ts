@@ -84,11 +84,14 @@ describe("tasks", () => {
     await assertFails(setDoc(doc(dbAs(BOB), `users/${ALICE}/tasks/t2`), newTask()));
   });
 
-  test.each(["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK"])("accepts priority %s", async (priority) => {
-    await assertSucceeds(setDoc(doc(dbAs(ALICE), `users/${ALICE}/tasks/t1`), newTask({ priority })));
-  });
+  test.each(["NOW", "ROUTINE", "SOONER", "ANYTIME", "SOMEDAY", "BREAK", "INBOX"])(
+    "accepts priority %s",
+    async (priority) => {
+      await assertSucceeds(setDoc(doc(dbAs(ALICE), `users/${ALICE}/tasks/t1`), newTask({ priority })));
+    },
+  );
 
-  test.each(["なし", "", "HIGH", "now"])("rejects priority %j", async (priority) => {
+  test.each(["なし", "", "HIGH", "now", "inbox"])("rejects priority %j", async (priority) => {
     await assertFails(setDoc(doc(dbAs(ALICE), `users/${ALICE}/tasks/t1`), newTask({ priority })));
   });
 
@@ -209,6 +212,11 @@ describe("sessions", () => {
     await assertSucceeds(batch.commit());
   });
 
+  test("desktop overtime session past the stop time is accepted", async () => {
+    const ref = doc(dbAs(ALICE), `users/${ALICE}/sessions/s1`);
+    await assertSucceeds(setDoc(ref, { ...session, endReason: "screen_off", overtime: true }));
+  });
+
   test("sessions are append-only", async () => {
     const ref = doc(dbAs(ALICE), `users/${ALICE}/sessions/s1`);
     await assertSucceeds(setDoc(ref, session));
@@ -220,6 +228,7 @@ describe("sessions", () => {
     const ref = doc(dbAs(ALICE), `users/${ALICE}/sessions/s1`);
     await assertFails(setDoc(ref, { ...session, taskName: "Write requirements" }));
     await assertFails(setDoc(ref, { ...session, endReason: "unknown" }));
+    await assertFails(setDoc(ref, { ...session, overtime: "yes" }));
     await assertFails(setDoc(ref, { ...session, endedAt: session.startedAt, startedAt: session.endedAt }));
     await assertFails(setDoc(doc(dbAs(BOB), `users/${ALICE}/sessions/s2`), session));
   });

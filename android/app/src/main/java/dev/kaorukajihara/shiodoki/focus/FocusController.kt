@@ -188,6 +188,27 @@ class FocusController(
   }
 
   /**
+   * The ongoing notification was tapped, which opens [FocusActivity] itself. Like the desktop
+   * overlay click, a running session ends as `completed` and the user chooses again; a pending
+   * re-prompt is shown now, and a hold ends (choosing on purpose is the opposite of holding).
+   * Returns false, changing nothing, when the screen may not be shown
+   * (signed out, locked, in a call): the caller then opens the app instead.
+   */
+  fun onPickRequested(): Boolean {
+    if (_state.value == FocusState.Prompting) return true
+    if (!canPrompt()) return false
+    when (_state.value) {
+      is FocusState.Running -> finishSession(EndReason.COMPLETED)
+      FocusState.Away -> cancelReprompt()
+      is FocusState.OnHold -> clearHold()
+      else -> Unit
+    }
+    // The caller is already starting the activity.
+    _state.value = FocusState.Prompting
+    return true
+  }
+
+  /**
    * The screen was left without a choice (Home, another app). There is no skip (M-14): nothing
    * is recorded and the screen comes back after `repromptAfterLeaveMs`, every time.
    */

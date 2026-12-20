@@ -17,14 +17,14 @@ class EditTaskViewModelTest {
   private val repo = FakeTaskRepository(listOf(existing))
 
   @Test
-  fun `new task starts empty with NOW and adds the normalized input`() {
+  fun `new task starts empty in INBOX and adds the normalized input`() {
     val vm = EditTaskViewModel(repo, taskId = null)
     assertTrue(vm.isNew)
-    assertEquals(Priority.NOW, vm.priority)
+    assertEquals(Priority.INBOX, vm.priority)
 
     vm.onNameChange("  b ")
     assertTrue(vm.save())
-    assertEquals(listOf(TaskInput(name = "b", priority = Priority.NOW, memo = "")), repo.added)
+    assertEquals(listOf(TaskInput(name = "b", priority = Priority.INBOX, memo = "")), repo.added)
   }
 
   @Test

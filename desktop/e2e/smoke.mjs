@@ -140,10 +140,171 @@ try {
   assert.deepEqual(await picker.locator(".group-label").allTextContents(), ["SOON近いうち"]);
   assert.equal(await visibleOnAllWorkspaces("picker"), true, "picker is on every workspace");
 
-  // ---- add from the picker ----
-  await picker.fill('input[aria-label="新しいタスク"]', "E2Eで追加したタスク");
-  await picker.press('input[aria-label="新しいタスク"]', "Enter");
+  // ---- add from the picker: Alt+1 picks NOW for one task, then the chips go back to INBOX ----
+  const newTask = 'input[aria-label="タスクを検索または作成"]';
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "INBOX");
+  await picker.press(newTask, "Alt+1");
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "NOW");
+  await picker.fill(newTask, "E2Eで追加したタスク");
+  await picker.press(newTask, "Enter");
   await picker.waitForSelector('.task-list [aria-selected=true]:has-text("E2Eで追加したタスク")');
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "INBOX");
+
+  // ---- a task added without a choice goes to INBOX, which opens to show it ----
+  await picker.fill(newTask, "INBOXに追加したタスク");
+  await picker.press(newTask, "Enter");
+  await picker.waitForSelector('.inbox[open] .fold-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
+  assert.equal(await picker.textContent(".inbox .fold-count"), "1");
+  await picker.screenshot({ path: join(shots, "1c-picker-inbox.png") });
+
+  // ---- search or create (requirements §7.1) ----
+  // Confirmations are cancelled here and their messages recorded, so Enter does not start a session.
+  await app.evaluate(({ dialog }) => {
+    globalThis.confirmed = [];
+    dialog.showMessageBox = async (...args) => {
+      const options = args.at(-1);
+      globalThis.confirmed.push(options.message);
+      // Cancel: 1 for OK / Cancel, the last button when there are more choices.
+      return { response: options.cancelId, checkboxChecked: false };
+    };
+  });
+  // The messages asked so far, after waiting for `count` of them.
+  const confirmed = async (count) => {
+    for (let i = 0; i < 50 && (await app.evaluate(() => globalThis.confirmed.length)) < count; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return app.evaluate(() => globalThis.confirmed.splice(0));
+  };
+  await picker.click(".inbox > summary");
+  await picker.waitForSelector(".inbox:not([open])");
+  await picker.waitForSelector(".inbox .fold-list", { state: "hidden" });
+  // A partial match is selected first, and Enter asks to start it; the create row stays pinned above.
+  await picker.fill(newTask, "既存");
+  assert.deepEqual(await picker.locator(".task-list .task-name").allTextContents(), ["既存タスク"]);
+  assert.equal(await picker.locator(".inbox").count(), 0, "no INBOX bar without INBOX matches");
+  assert.equal(await picker.textContent(".create-row .create-text"), "「既存」を INBOX に作成");
+  await picker.waitForSelector('.task-list [aria-selected=true]:has-text("既存タスク")');
+  await picker.press(newTask, "Enter");
+  assert.deepEqual(await confirmed(1), ["既存タスク を開始しますか？"]);
+  await picker.waitForSelector(".start-btn:not([disabled])");
+  // ↑ moves to the create row, which Enter creates; Alt+1 shows its category in the row.
+  await picker.press(newTask, "ArrowUp");
+  await picker.waitForSelector(".create-row[aria-selected=true]");
+  await picker.press(newTask, "Alt+1");
+  assert.equal(await picker.textContent(".create-row .create-text"), "「既存」を NOW に作成");
+  // The text and the chip share one vertical center.
+  const centers = await picker.$$eval(".create-text > *", (parts) =>
+    parts.map((p) => {
+      const r = p.getBoundingClientRect();
+      return r.top + r.height / 2;
+    }),
+  );
+  assert.ok(Math.max(...centers) - Math.min(...centers) < 1, `create row parts centered: ${centers}`);
+  await picker.screenshot({ path: join(shots, "1d-picker-search.png") });
+  await picker.press(newTask, "Escape");
+  assert.equal(await picker.inputValue(newTask), "", "Esc clears the search first");
+  // An INBOX match opens INBOX for the search only.
+  await picker.fill(newTask, "INBOXに");
+  await picker.waitForSelector('.inbox[open] .fold-list [aria-selected=true]:has-text("INBOXに追加したタスク")');
+  assert.equal(await picker.locator(".create-row").count(), 1, "a partial match still offers to create");
+  await picker.press(newTask, "Escape");
+  await picker.waitForSelector(".inbox:not([open])");
+  // A category chip (here Alt+7) opens a closed bar; a second press leaves it open.
+  await picker.press(newTask, "Alt+7");
+  await picker.waitForSelector(".inbox[open]");
+  await picker.press(newTask, "Alt+7");
+  await picker.waitForSelector(".inbox[open]");
+  await picker.click(".inbox > summary");
+  await picker.waitForSelector(".inbox:not([open])");
+  // An exact name (in any case) hides the create row; Shift+Enter still creates (in INBOX again: Alt+7).
+  await picker.fill(newTask, "inboxに追加したタスク");
+  assert.equal(await picker.locator(".create-row").count(), 0, "no create row for an existing name");
+  await picker.press(newTask, "Alt+7");
+  await picker.press(newTask, "Shift+Enter");
+  await picker.waitForFunction(() => document.querySelectorAll(".inbox[open] .fold-list [role=option]").length === 2);
+  assert.equal(await picker.inputValue(newTask), "");
+  assert.deepEqual(await confirmed(0), [], "creating asks nothing");
+  // Complete the duplicate (Backspace in the list), then select the INBOX task again for the sort chips below.
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  });
+  await picker.press(".inbox .fold-list", "Backspace");
+  await picker.waitForFunction(() => document.querySelectorAll(".inbox .fold-list [role=option]").length === 1);
+  await picker.fill(newTask, "仕分けるタスク");
+  await picker.press(newTask, "Enter");
+  await picker.waitForFunction(() => document.querySelectorAll(".inbox .fold-list [role=option]").length === 2);
+  await picker.click('.inbox .fold-list [role=option]:has-text("INBOXに追加したタスク")');
+  // A sort chip moves it to the end of that category and selects the next INBOX task.
+  await picker.click('.sort-chips button:has-text("SOMEDAY")');
+  await picker.waitForSelector('.inbox[open] .fold-list [aria-selected=true]:has-text("仕分けるタスク")');
+  await picker.waitForSelector('.task-list [role=option]:has-text("INBOXに追加したタスク")');
+  // Sorting the last one selects the top of the main list.
+  await picker.click('.sort-chips button:has-text("ANYTIME")');
+  await picker.waitForSelector('.task-list [aria-selected=true]:has-text("E2Eで追加したタスク")');
+  await picker.waitForSelector(".inbox", { state: "detached" });
+  // A category chip scrolls its heading to the top of the list (or as far as the list scrolls).
+  await picker.click('.category-chips button:has-text("SOMEDAY")');
+  await picker.waitForFunction(() => {
+    const list = document.querySelector(".task-list");
+    const heading = list.querySelector('[data-priority="SOMEDAY"]');
+    const atTop = Math.abs(heading.getBoundingClientRect().top - list.getBoundingClientRect().top) < 2;
+    return atTop || list.scrollTop >= list.scrollHeight - list.clientHeight - 1;
+  });
+  assert.equal(await picker.textContent(".category-chip[aria-pressed=true]"), "SOMEDAY");
+  await picker.press(newTask, "Alt+7");
+
+  // ---- ROUTINE is folded below the list like INBOX, without sort chips ----
+  await picker.press(newTask, "Alt+2");
+  await picker.fill(newTask, "定期のタスク");
+  await picker.press(newTask, "Enter");
+  await picker.waitForSelector('.routine[open] .fold-list [aria-selected=true]:has-text("定期のタスク")');
+  assert.equal(await picker.locator('.task-list :text("定期のタスク")').count(), 0, "ROUTINE is not in the main list");
+  assert.equal(await picker.locator(".sort-chips").count(), 0, "no sort chips for ROUTINE");
+  // Closing hides its rows and moves the selection to the main list.
+  await picker.click(".routine > summary");
+  await picker.waitForSelector(".routine:not([open])");
+  await picker.waitForSelector(".routine .fold-list", { state: "hidden" });
+  await picker.waitForSelector(".task-list [aria-selected=true]");
+  // Complete it in the list (the dialog answers OK).
+  await picker.click(".routine > summary");
+  await picker.click('.routine .fold-list [role=option]:has-text("定期のタスク")');
+  await picker.press(".routine .fold-list", "Backspace");
+  await picker.waitForSelector(".routine", { state: "detached" });
+
+  // ---- completed tasks while searching (requirements §7.1); the dialogs are cancelled again ----
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async (...args) => {
+      const options = args.at(-1);
+      globalThis.confirmed.push(options.message);
+      return { response: options.cancelId, checkboxChecked: false };
+    };
+  });
+  // A partial match is listed under "completed", but the create row is selected first; ↓ reaches the completed row.
+  await picker.fill(newTask, "定期の");
+  await picker.waitForSelector('.completed [role=option]:has-text("定期のタスク")');
+  assert.equal(await picker.textContent(".completed .fold-count"), "1");
+  assert.match(await picker.textContent(".completed [role=option]"), /定期のタスク\d{2}-\d{2} 完了/);
+  await picker.waitForSelector(".create-row[aria-selected=true]");
+  await picker.press(newTask, "ArrowDown");
+  await picker.waitForSelector('.completed [aria-selected=true]:has-text("定期のタスク")');
+  // An exact name selects the completed task; Enter asks to reopen it into the chosen category and start it.
+  await picker.fill(newTask, "定期のタスク");
+  await picker.waitForSelector('.completed [aria-selected=true]:has-text("定期のタスク")');
+  assert.equal(await picker.locator(".create-row").count(), 1, "a completed name still offers to create");
+  await picker.press(newTask, "Enter");
+  assert.deepEqual(await confirmed(1), ["定期のタスク は完了済みです。INBOX に戻して開始しますか？"]);
+  await picker.waitForSelector(".start-btn:not([disabled])");
+  // Creating it asks reopen / create new / cancel; cancelled, nothing is created.
+  await picker.press(newTask, "Shift+Enter");
+  assert.deepEqual(await confirmed(1), ["定期のタスク は完了済みにあります。未完了に戻しますか、新しく作成しますか？"]);
+  await picker.waitForSelector(".start-btn:not([disabled])");
+  assert.equal(await picker.inputValue(newTask), "定期のタスク", "cancel keeps the input");
+  await picker.screenshot({ path: join(shots, "1e-picker-completed.png") });
+  await picker.press(newTask, "Escape");
+  await picker.waitForSelector(".completed", { state: "detached" });
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  });
 
   // ---- management ----
   await picker.click("text=タスク管理");
@@ -152,12 +313,16 @@ try {
   await management.waitForSelector(".task-table tbody tr");
   assert.equal(await visibleOnAllWorkspaces("management"), true, "management is on every workspace");
   const rows = await management.locator(".task-table tbody tr[aria-selected]").count();
-  assert.equal(rows, 4, "3 seeded (1 completed) + 1 added; deleted one is skipped");
+  assert.equal(rows, 8, "3 seeded (1 completed) + 5 added (2 completed); deleted one is skipped");
   // Category headings, then the completed tasks under their own heading.
   assert.deepEqual(await management.locator(".task-table .group-label").allTextContents(), [
     "NOW今すぐ",
     "SOON近いうち",
+    "ANYTIMEいつでも",
+    "SOMEDAYいつか",
     "NOW今すぐ",
+    "ROUTINE定期",
+    "INBOX未分類",
   ]);
   await management.click('tr:has-text("いつかのタスク")');
   assert.equal(await management.getAttribute(".prio-option[aria-pressed=true]", "title"), "SOON");
@@ -181,6 +346,13 @@ try {
   assert.equal(await management.locator(".task-table tbody tr[aria-selected]").count(), 1, "search matches the memo");
   await management.fill('input[aria-label="タスクを検索"]', "");
   await management.screenshot({ path: join(shots, "2-management.png") });
+
+  // Adding the name of a completed task offers to reopen it (the first button): it goes to INBOX and is selected.
+  await management.fill('input[aria-label="新しいタスク"]', " 定期のタスク ");
+  await management.press('input[aria-label="新しいタスク"]', "Enter");
+  await management.waitForSelector('tr[aria-selected=true]:has-text("定期のタスク") .prio-chip:has-text("未分類")');
+  assert.equal(await management.locator(".task-table tbody tr[aria-selected]").count(), 8, "reopened, not added");
+  await management.click('tr:has-text("いつかのタスク")');
 
   // Leaving before the pause is over still saves (checked in the store below).
   await management.fill('textarea[aria-label="メモ"]', "戻るときに保存される");
@@ -211,6 +383,11 @@ try {
   assert.equal(store.sessions[0].taskName, "E2Eで追加したタスク");
   assert.equal(store.tasks.find((t) => t.name === "E2Eで追加したタスク").sessionCount, 1);
   assert.equal(store.tasks.find((t) => t.name === "いつかのタスク").memo, "戻るときに保存される");
+  assert.deepEqual(
+    store.tasks.filter((t) => t.name === "定期のタスク").map((t) => [t.completed, t.priority]),
+    [[false, "INBOX"]],
+    "reopened once, no second task",
+  );
 
   // ---- English UI from the language setting: same data, translated text ----
   await app.close();
@@ -224,7 +401,7 @@ try {
   assert.equal(await pickerEn.evaluate(() => document.documentElement.lang), "en");
   assert.match(await pickerEn.locator(".resume-card").textContent(), /Continue last task.* · 1 session(?!s)/);
   // English shows only the priority key in group headings.
-  assert.deepEqual(await pickerEn.locator(".group-label").allTextContents(), ["NOW", "SOON", "ANYTIME"]);
+  assert.deepEqual(await pickerEn.locator(".group-label").allTextContents(), ["NOW", "SOON", "ANYTIME", "SOMEDAY"]);
   await pickerEn.screenshot({ path: join(shots, "5-picker-en.png") });
 
   await pickerEn.click("text=Manage tasks");
