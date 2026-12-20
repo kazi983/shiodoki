@@ -12,7 +12,6 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
-import dev.kaorukajihara.shiodoki.BuildConfig
 import dev.kaorukajihara.shiodoki.MainActivity
 import dev.kaorukajihara.shiodoki.R
 import dev.kaorukajihara.shiodoki.ShiodokiApp
@@ -51,7 +50,7 @@ object OffReminder {
   private const val NOTIFICATION_ID = 3
 
   fun schedule(context: Context) {
-    val at = nextOffReminderAt(ZonedDateTime.now(), testMode = BuildConfig.DEBUG)
+    val at = nextOffReminderAt(ZonedDateTime.now(), testMode = false)
     context.getSystemService(AlarmManager::class.java)
       .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), pendingIntent(context))
     Log.i(TAG, "Off reminder set for $at")
