@@ -87,26 +87,6 @@ class FocusViewModelTest {
   }
 
   @Test
-  fun `a task added into a fold opens it and is revealed`() {
-    vm.onNewTaskNameChange("牛乳")
-    vm.quickAdd()
-    assertEquals(setOf(Priority.INBOX), vm.openFolds)
-    assertEquals("new-1", vm.addedTaskId)
-    assertEquals("new-1", vm.revealKey)
-
-    vm.onNewTaskPriorityChange(Priority.NOW)
-    vm.onNewTaskNameChange("資料作成")
-    vm.quickAdd()
-    assertEquals(setOf(Priority.INBOX), vm.openFolds)
-
-    vm.onNewTaskPriorityChange(Priority.ROUTINE)
-    vm.onNewTaskNameChange("ストレッチ")
-    vm.quickAdd()
-    assertEquals(setOf(Priority.INBOX, Priority.ROUTINE), vm.openFolds)
-    assertEquals("new-3", vm.revealKey)
-  }
-
-  @Test
   fun `an invalid quick add keeps the chosen category`() {
     vm.onNewTaskPriorityChange(Priority.NOW)
     vm.onNewTaskNameChange("  ")
@@ -117,17 +97,15 @@ class FocusViewModelTest {
   }
 
   @Test
-  fun `opening a fold reveals its heading, and closing lets the next open reveal it again`() {
-    assertTrue(vm.openFolds.isEmpty())
-    val heading = TaskListEntry.Heading(Priority.ROUTINE).key
+  fun `an added task is revealed`() {
+    vm.onNewTaskNameChange("牛乳")
+    vm.quickAdd()
+    assertEquals("new-1", vm.revealKey)
+  }
 
-    vm.toggleFold(Priority.ROUTINE)
-    assertEquals(setOf(Priority.ROUTINE), vm.openFolds)
-    assertEquals(heading, vm.revealKey)
-
-    vm.toggleFold(Priority.ROUTINE)
-    assertTrue(vm.openFolds.isEmpty())
-    assertNull(vm.revealKey)
+  @Test
+  fun `each chip tap scrolls again`() {
+    vm.onNewTaskPriorityChange(Priority.SOMEDAY)
   }
 }
 
@@ -166,22 +144,19 @@ class FocusChipAndSortTest {
   }
 
   @Test
-  fun `a chip opens its fold, and nothing scrolls for a category without tasks`() {
+  fun `a chip scrolls to its heading, and nothing scrolls for a category without tasks`() {
     vm.onNewTaskPriorityChange(Priority.INBOX)
-    assertEquals(setOf(Priority.INBOX), vm.openFolds)
     assertEquals(TaskListEntry.Heading(Priority.INBOX).key, vm.revealKey)
 
     vm.onNewTaskPriorityChange(Priority.ROUTINE)
-    assertEquals("no ROUTINE tasks: no bar to open", setOf(Priority.INBOX), vm.openFolds)
     assertEquals(TaskListEntry.Heading(Priority.INBOX).key, vm.revealKey)
     assertEquals(Priority.ROUTINE, vm.newTaskPriority)
   }
 
   @Test
-  fun `while searching a chip leaves the folds alone and scrolls only to a heading with matches`() {
+  fun `while searching a chip scrolls only to a heading with matches`() {
     vm.onNewTaskNameChange("i")
     vm.onNewTaskPriorityChange(Priority.INBOX)
-    assertTrue(vm.openFolds.isEmpty())
     assertEquals(TaskListEntry.Heading(Priority.INBOX).key, vm.revealKey)
 
     vm.onNewTaskPriorityChange(Priority.NOW)
@@ -212,15 +187,10 @@ class FocusChipAndSortTest {
   }
 
   @Test
-  fun `the sort button toggles the strip, and closing the INBOX fold closes it`() {
+  fun `the sort button toggles the strip`() {
     vm.toggleSorting("i1")
     assertEquals("i1", vm.sortingId)
     vm.toggleSorting("i1")
-    assertNull(vm.sortingId)
-
-    vm.toggleFold(Priority.INBOX)
-    vm.toggleSorting("i1")
-    vm.toggleFold(Priority.INBOX)
     assertNull(vm.sortingId)
   }
 }
@@ -300,21 +270,19 @@ class FocusListTest {
   private val completed = listOf(task("d1", name = "Old report", completed = true, completedAt = "2026-11-28T00:00:00Z"))
 
   @Test
-  fun `an empty input shows the folds and no search parts`() {
-    val list = toFocusList(groups, completed, "  ", open = emptySet())
+  fun `an empty input shows every category and no search parts`() {
+    val list = toFocusList(groups, completed, "  ")
     assertFalse(list.searching)
-    assertEquals(listOf(now), list.groups)
-    assertEquals(listOf(FoldBar(Priority.INBOX, 1, open = false)), list.bars)
+    assertEquals(groups, list.groups)
     assertNull(list.createName)
     assertTrue(list.completed.isEmpty())
   }
 
   @Test
-  fun `searching lists folded matches at their place, hides the bars and offers the trimmed name`() {
-    val list = toFocusList(groups, completed, " REPORT ", open = emptySet())
+  fun `searching lists the matches at their place and offers the trimmed name`() {
+    val list = toFocusList(groups, completed, " REPORT ")
     assertTrue(list.searching)
     assertEquals(listOf("n1", "i1"), list.groups.flatMap { g -> g.tasks.map { it.id } })
-    assertTrue(list.bars.isEmpty())
     assertEquals("REPORT", list.createName)
     assertEquals(listOf("d1"), list.completed.map { it.id })
     assertEquals(1, list.completedTotal)
@@ -322,54 +290,15 @@ class FocusListTest {
 
   @Test
   fun `an exact open name offers no create row, a completed one still does`() {
-    assertNull(toFocusList(groups, completed, "write report", open = emptySet()).createName)
-    assertEquals("old report", toFocusList(groups, completed, "old report", open = emptySet()).createName)
+    assertNull(toFocusList(groups, completed, "write report").createName)
+    assertEquals("old report", toFocusList(groups, completed, "old report").createName)
   }
 
   @Test
   fun `no match leaves only the create row`() {
-    val list = toFocusList(groups, completed, "milk", open = emptySet())
+    val list = toFocusList(groups, completed, "milk")
     assertTrue(list.groups.isEmpty())
     assertEquals("milk", list.createName)
     assertEquals(0, list.completedTotal)
-  }
-}
-
-class FoldGroupsTest {
-  private val now = PriorityGroup(Priority.NOW, listOf(task("n1")))
-  private val routine = PriorityGroup(Priority.ROUTINE, listOf(task("r1", priority = Priority.ROUTINE)))
-  private val inbox = PriorityGroup(
-    Priority.INBOX,
-    listOf(task("i1", priority = Priority.INBOX), task("i2", priority = Priority.INBOX)),
-  )
-
-  @Test
-  fun `closed folds leave the list and get a bar each, INBOX above ROUTINE`() {
-    val folded = foldGroups(listOf(now, routine, inbox), open = emptySet())
-    assertEquals(listOf(now), folded.groups)
-    assertEquals(
-      listOf(FoldBar(Priority.INBOX, 2, open = false), FoldBar(Priority.ROUTINE, 1, open = false)),
-      folded.bars,
-    )
-  }
-
-  @Test
-  fun `an open fold is listed at its usual place and keeps its bar`() {
-    val folded = foldGroups(listOf(now, routine, inbox), open = setOf(Priority.ROUTINE))
-    assertEquals(listOf(now, routine), folded.groups)
-    assertEquals(listOf(true), folded.bars.filter { it.priority == Priority.ROUTINE }.map { it.open })
-  }
-
-  @Test
-  fun `with both folds open the list keeps the category order`() {
-    val folded = foldGroups(listOf(now, routine, inbox), open = setOf(Priority.INBOX, Priority.ROUTINE))
-    assertEquals(listOf(now, routine, inbox), folded.groups)
-  }
-
-  @Test
-  fun `a folded category without tasks has no bar`() {
-    val folded = foldGroups(listOf(now), open = setOf(Priority.INBOX))
-    assertEquals(listOf(now), folded.groups)
-    assertTrue(folded.bars.isEmpty())
   }
 }

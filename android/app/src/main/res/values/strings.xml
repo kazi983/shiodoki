@@ -74,9 +74,6 @@
   <string name="focus_create_new">Create new</string>
   <string name="focus_new_task_category">Category of the new task</string>
   <!-- The INBOX and ROUTINE bars below the focus screen list. INBOX opens to be sorted, ROUTINE just opens. -->
-  <string name="fold_open_to_sort">Open to sort</string>
-  <string name="fold_open">Open</string>
-  <string name="fold_close">Close</string>
   <!-- The sort button on an INBOX row of the focus screen, and the strip it shows below the list. -->
   <string name="focus_sort_task">Sort %1$s</string>
   <string name="focus_sort_to">Move to</string>

@@ -71,34 +71,11 @@ fun toFocusUiState(snapshot: TasksSnapshot?, desktop: DesktopState?, lastSelecte
     completed = snapshot?.tasks.orEmpty().filter { it.completed && !it.deleted }.sortedByDescending { it.completedAt },
   )
 
-/**
- * Categories folded into bars pinned below the focus screen list, top to bottom (requirements §7.1, v0.37): INBOX
- * waits to be sorted and ROUTINE is rarely what comes next, so neither should push the other tasks out of view.
- */
-val FOLDED: List<Priority> = listOf(Priority.INBOX, Priority.ROUTINE)
-
-/** The bar of a folded category: its task count, and whether its group is in the list. */
-data class FoldBar(val priority: Priority, val count: Int, val open: Boolean)
-
-data class FoldedGroups(val groups: List<PriorityGroup>, val bars: List<FoldBar>)
-
-/**
- * The list shows the groups outside [FOLDED] and the folded ones that are [open], at their usual place: one list,
- * so a drag still moves a row into any category. A bar for each folded category that has tasks.
- */
-fun foldGroups(groups: List<PriorityGroup>, open: Set<Priority>): FoldedGroups = FoldedGroups(
-  groups = groups.filter { it.priority !in FOLDED || it.priority in open },
-  bars = FOLDED.mapNotNull { p ->
-    groups.find { it.priority == p }?.let { FoldBar(p, it.tasks.size, open = p in open) }
-  },
-)
-
 /** What the focus screen lists below the input. */
 data class FocusList(
-  /** The input is not blank: matches only, no folds and no drag. */
+  /** The input is not blank: matches only and no drag. */
   val searching: Boolean,
   val groups: List<PriorityGroup>,
-  val bars: List<FoldBar>,
   /** The trimmed name the create row offers, or null when it is not shown. */
   val createName: String?,
   val completed: List<Task>,
@@ -107,22 +84,19 @@ data class FocusList(
 )
 
 /**
- * The list for the input [query] (requirements §7.1, v0.36 / v0.38). An empty query shows the folds ([foldGroups]).
- * Otherwise only the matching tasks under their headings, the folded categories included at their usual place (their
- * bars are hidden, and [open] is left as it was for when the input is cleared), the create row unless an open task has
- * exactly that name, and the completed matches.
+ * The list for the input [query] (requirements §7.1, v0.36 / v0.38): every category when it is empty. Otherwise only
+ * the matching tasks under their headings, the create row unless an open task has exactly that name, and the
+ * completed matches. Nothing is folded: the category chips scroll to a heading (design v0.26).
  */
-fun toFocusList(groups: List<PriorityGroup>, completed: List<Task>, query: String, open: Set<Priority>): FocusList {
+fun toFocusList(groups: List<PriorityGroup>, completed: List<Task>, query: String): FocusList {
   if (searchKey(query).isEmpty()) {
-    val folded = foldGroups(groups, open)
-    return FocusList(false, folded.groups, folded.bars, createName = null, completed = emptyList(), completedTotal = 0)
+    return FocusList(false, groups, createName = null, completed = emptyList(), completedTotal = 0)
   }
   val matches = groups.mapNotNull { g -> matchingName(g.tasks, query).takeIf { it.isNotEmpty() }?.let { g.copy(tasks = it) } }
   val completedMatches = completedMatches(completed, query)
   return FocusList(
     searching = true,
     groups = matches,
-    bars = emptyList(),
     createName = query.trim().takeIf { offersCreate(groups.flatMap { it.tasks }, query) },
     completed = completedMatches.rows,
     completedTotal = completedMatches.total,
@@ -171,15 +145,7 @@ class FocusViewModel(
     private set
 
   /**
-   * The open [FOLDED] categories. A new screen starts with them closed: the activity, and this view model with it,
-   * is created again for each prompt.
-   */
-  var openFolds by mutableStateOf(emptySet<Priority>())
-    private set
-
-  /**
-   * The list entry to scroll to: a task just added, or the heading of a fold just opened (to the middle), or the heading
-   * of the category chip just tapped (to the top).
+   * The list entry to scroll to: a task just added, or the heading of the category chip just tapped (to the top).
    */
   var reveal by mutableStateOf<ListReveal?>(null)
     private set
@@ -201,15 +167,13 @@ class FocusViewModel(
 
   /**
    * A category chip: the category of the next quick add, and that category is shown (requirements §7.1, v0.41). Its
-   * heading scrolls to the top of the list; a folded category opens first. Nothing scrolls for a category with no task
-   * in the list (none at all, or no match while searching; the folds stay as they are while searching).
+   * heading scrolls to the top of the list. Nothing scrolls for a category with no task in the list (none at all, or no
+   * match while searching).
    */
   fun onNewTaskPriorityChange(priority: Priority) {
     newTaskPriority = priority
     val groups = toHomeUiState(repository.snapshot.value).groups ?: return
-    val searching = searchKey(newTaskName).isNotEmpty()
-    if (!searching && priority in FOLDED && groups.any { it.priority == priority }) openFolds = openFolds + priority
-    val shown = toFocusList(groups, emptyList(), newTaskName, openFolds).groups
+    val shown = toFocusList(groups, emptyList(), newTaskName).groups
     if (shown.any { it.priority == priority }) reveal = ListReveal(TaskListEntry.Heading(priority).key, atTop = true)
   }
 
@@ -231,7 +195,7 @@ class FocusViewModel(
   fun sortTo(priority: Priority): TaskDrop? {
     val taskId = sortingId ?: return null
     val groups = toHomeUiState(repository.snapshot.value).groups.orEmpty()
-    val inbox = toFocusList(groups, emptyList(), newTaskName, openFolds + Priority.INBOX).groups
+    val inbox = toFocusList(groups, emptyList(), newTaskName).groups
       .find { it.priority == Priority.INBOX }?.tasks.orEmpty()
     val index = inbox.indexOfFirst { it.id == taskId }
     if (index < 0) {
@@ -273,8 +237,6 @@ class FocusViewModel(
       return
     }
     val id = repository.add(input)
-    // A task added into a fold must be seen, like on the desktop picker.
-    if (input.priority in FOLDED) openFolds = openFolds + input.priority
     addedTaskId = id
     reveal = ListReveal(id)
     newTaskName = ""
@@ -316,21 +278,6 @@ class FocusViewModel(
     val patch = TaskPatch(completed = false, priority = newTaskPriority).withEndSortOrder(task.id, tasks, Instant.now())
     repository.update(task.id, patch)
     startTask(task.id, task.name)
-  }
-
-  /** A tap on a fold bar. Opening scrolls to the fold's heading, since its group joins the list at its usual place. */
-  fun toggleFold(priority: Priority) {
-    val heading = TaskListEntry.Heading(priority).key
-    if (priority in openFolds) {
-      openFolds = openFolds - priority
-      // Cleared, so that opening it again scrolls once more.
-      if (revealKey == heading) reveal = null
-      // The strip of a task that is no longer shown would sort something out of sight.
-      if (priority == Priority.INBOX) sortingId = null
-    } else {
-      openFolds = openFolds + priority
-      reveal = ListReveal(heading)
-    }
   }
 
   /**
