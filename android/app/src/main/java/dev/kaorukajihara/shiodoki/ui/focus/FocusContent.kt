@@ -122,7 +122,7 @@ fun FocusContent(viewModel: FocusViewModel) {
       .navigationBarsPadding()
       .imePadding(),
   ) {
-    ModeBanner()
+    ModeBanner(onHold = viewModel::openHoldSheet)
 
     Column(
       modifier = Modifier
@@ -184,16 +184,20 @@ fun FocusContent(viewModel: FocusViewModel) {
       onDismiss = viewModel::cancelSameName,
     )
   }
+  if (viewModel.holdSheetOpen) HoldSheet(viewModel)
 }
 
-/** The accent strip that tells this screen (tap = start) apart from the task list (tap = edit). */
+/**
+ * The accent strip that tells this screen (tap = start) apart from the task list (tap = edit).
+ * Its small stop button at the end opens the hold sheet (M-20).
+ */
 @Composable
-private fun ModeBanner() {
+private fun ModeBanner(onHold: () -> Unit) {
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .background(ShiodokiColors.Accent)
-      .padding(horizontal = 24.dp, vertical = 12.dp),
+      .padding(start = 24.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -203,7 +207,13 @@ private fun ModeBanner() {
       fontSize = 13.sp,
       fontWeight = FontWeight.Bold,
       color = ShiodokiColors.OnAccent,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
     )
+    IconButton(onClick = onHold) {
+      Icon(FocusIcons.Hold, contentDescription = stringResource(R.string.focus_hold), tint = ShiodokiColors.OnAccent)
+    }
   }
 }
 
@@ -713,10 +723,14 @@ private object FocusIcons {
     "M12 17v4",
   )
   val History = strokeIcon("History", "M3.5 12a8.5 8.5 0 1 0 2.6-6.1", "M3.5 3.5v4.5H8", "M12 8v4.5l3 1.8")
+
   /** A tag: give the task a category. */
   val Sort = strokeIcon(
     "Sort",
     "M3 4v7.2a1 1 0 0 0 .3.7l8.8 8.8a1 1 0 0 0 1.4 0l7.2-7.2a1 1 0 0 0 0-1.4L11.9 3.3a1 1 0 0 0-.7-.3H4a1 1 0 0 0-1 1z",
     "M7.5 7.5h.01",
   )
+
+  /** A square in a circle: "stop for a while" (design canvas, hold button). */
+  val Hold = strokeIcon("Hold", "M12 2.5a9.5 9.5 0 1 0 0 19a9.5 9.5 0 1 0 0-19z", "M9.5 9.5h5v5h-5z")
 }
