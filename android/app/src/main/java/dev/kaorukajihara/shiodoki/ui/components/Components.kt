@@ -44,6 +44,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,27 +179,39 @@ private fun SwipeAction(
   val offset = remember { Animatable(0f) }
   val scope = rememberCoroutineScope()
   val widthPx = with(LocalDensity.current) { ActionWidth.toPx() }
+  val controller = LocalSwipeRevealController.current
+  var buttonBounds by remember { mutableStateOf<Rect?>(null) }
+  val close = remember { { scope.launch { offset.animateTo(0f) }; Unit } }
   fun settle(target: Float) {
+    if (target == 0f) controller.closed(close) else controller.opened(close) { buttonBounds }
     scope.launch { offset.animateTo(target) }
   }
+  DisposableEffect(Unit) { onDispose { controller.closed(close) } }
   Box(modifier.height(IntrinsicSize.Min)) {
     val value = offset.value
-    // Nothing behind a closed row, so its rounded corners stay clean.
+    // The row slides off a layer of the accent color with the button on it, so the gap between the row and the
+    // button is that color too. Nothing behind a closed row, so its rounded corners stay clean.
     if (value != 0f) {
       Box(
         Modifier
-          .fillMaxHeight()
-          .width(ActionWidth)
-          .align(if (value > 0f) Alignment.CenterStart else Alignment.CenterEnd)
+          .fillMaxSize()
           .clip(RoundedCornerShape(12.dp))
-          .background(ShiodokiColors.Accent)
-          .clickable(onClickLabel = label) {
-            settle(0f)
-            onAction()
-          },
-        contentAlignment = Alignment.Center,
+          .background(ShiodokiColors.Accent),
       ) {
-        Icon(icon, contentDescription = label, tint = ShiodokiColors.OnAccent)
+        Box(
+          Modifier
+            .fillMaxHeight()
+            .width(ActionWidth)
+            .align(if (value > 0f) Alignment.CenterStart else Alignment.CenterEnd)
+            .onGloballyPositioned { buttonBounds = it.boundsInWindow() }
+            .clickable(onClickLabel = label) {
+              settle(0f)
+              onAction()
+            },
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(icon, contentDescription = label, tint = ShiodokiColors.OnAccent)
+        }
       }
     }
     Box(
